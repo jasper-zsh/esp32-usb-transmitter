@@ -2,13 +2,37 @@ idf_component_register(
     SRCS
         "main.c"
         "display.c"
+        "font8.c"
+        "font12.c"
         "font16.c"
         "font24.c"
+        "app_config.c"
+        "button_mgr.c"
+        "ui_screen.c"
+        "uart_cli.c"
+        "config_server.c"
+        "touch_hid_codec.c"
+        "wifi_priority.c"
+        "wifi_mgr.c"
+        "usbip_proto.c"
+        "usb_host_mgr.c"
+        "wifi_hid_bridge.c"
+        "usbip_server.c"
+        "ble_hid.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
-        esp_lcd
-        esp_driver_spi
+        bt
         esp_driver_gpio
         esp_driver_ledc
+        esp_driver_spi
+        esp_driver_uart
+        esp_event
+        esp_http_server
+        esp_lcd
+        esp_netif
         esp_timer
+        esp_wifi
+        lwip
+        nvs_flash
+        usb
 )

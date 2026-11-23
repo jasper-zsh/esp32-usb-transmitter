@@ -139,9 +139,10 @@
 3. **官方 Arduino `LCD_Driver.cpp` 与 `TFT_eSPI` / MicroPython 驱动参数差异**：
    - 颜色通道顺序：官方 `LCD_Driver.cpp` 与 MicroPython `lcd_example.py` 均使用 `MADCTL bit3 = 0`（**RGB 顺序**），官方打包的 `TFT_eSPI` `Setup25_TTGO_T_Display.h` 因启用 `CGRAM_OFFSET` 未定义 `TFT_RGB_ORDER` 而隐式配置为 `BGR`。**实机目视验收已确认本板使用 `LCD_RGB_ELEMENT_ORDER_RGB` + `invert_color = true` 色彩准确（黑底及 R/G/B 三原色均无反相或互换）**。
    - 初始化 `CS` 时序问题：官方 Arduino `LCD_Driver.cpp` 在 `LCD_Reset()` 中拉低 `CS` 后未拉高就直接发首条 `0x36 = 0x70`，实际导致 `0x36` 未生效、芯片维持默认竖屏 `MADCTL = 0x00`（进而与代码里 `X+52, Y+40` 的竖屏偏移及软件 `Paint_SetRotate(90)` 巧合抵消）。编写原生 `esp_lcd` 驱动时**不要照搬该 bug**，应按标准 ST7789P3 方向与偏移表配置。
-4. **USB-Serial/JTAG 与 USB-OTG（TinyUSB）互斥**：
-   - 本仓库后续若将本板用作 USB 设备（TinyUSB CDC/MSC/HID/Vendor），初始化 USB-OTG 后会接管 `GPIO19/20`，导致默认的 USB-Serial/JTAG 串口与自动复位失效。
-   - 此时若需重新烧录，需**按住 `BOOT`（`GPIO0`）再插入 USB** 进入 ROM 下载模式；烧录完成后需重新拔插 USB 上电运行。
+4. **USB-Serial/JTAG 与 USB-OTG（Host / Device）互斥与供电要求**：
+   - 启用 USB-OTG（无论 TinyUSB Device 还是 ESP-IDF USB Host）后会接管 `GPIO19/20`，默认的 USB-Serial/JTAG 串口与自动复位随即失效；本仓库已将调试控制台与配置 CLI 切换至 `H3 (UART0: TX=GPIO43, RX=GPIO44)`。
+   - 重烧录时需**按住 `BOOT`（`GPIO0`）再插入电脑 USB** 进入 ROM 下载模式，烧录完成后重新拔插上电。
+   - `J1` 为 USB-A 公头，`VBUS` 直接连 `VSYS -> U1 (3V3)`，无升压与独立 5V 供电口；作为 USB Host 接外设时需通过外部 5V 供电注入（Y 型线/供电 OTG 线）同时为本板和下游 USB 设备供电。
 
 ---
 
@@ -229,6 +230,8 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 | 上电自动点亮屏幕并清晰显示文字 | **已实机验证** | 2026-11-23 实机目视确认：上电即显示标题、状态与每秒递增运行时间 |
 | 横屏方向（USB-A 在左时正立）与边框裁切（40, 53） | **已实机验证** | 2026-11-23 实机目视确认：`swap_xy=true, mirror_x=true, mirror_y=false, gap=(40,53)` 方向正立且 1px 外框贴齐无偏移 |
 | 色彩极性（黑底不发白）与 RGB 通道顺序（R/G/B 色块准确） | **已实机验证** | 2026-11-23 实机目视确认：`invert_color=true` + `LCD_RGB_ELEMENT_ORDER_RGB`，深色背景与右上角红/绿/蓝三原色校色点均准确 |
-| `BOOT` 按键（`GPIO0`）运行期响应 | **待实机验证** | 当前 Demo 未绑定交互，后续接入 |
-| TF 卡 4-bit SDMMC / SDSPI 挂载与稳定时钟上限 | **待实机验证** | 原理图无外部 10 kΩ 上拉，需实卡测试 |
-| 外部 `H1 (I2C)` / `H2 (GPIO/ADC)` / `H3 (UART0)` 接口 | **待实机验证** | 后续按功能需求验证 |
+| `BOOT` 按键（`GPIO0`）运行期响应 | **待实机验证** | 已在固件绑定短按切模式（释放触发）、长按 3s 清 BLE 配对 / 强制 Wi-Fi 重扫，待真机实测 |
+| USB-OTG Host（含 Hub 与 704B HID 描述符） | **待实机验证** | 已启用 `CONFIG_USB_HOST_HUBS_SUPPORTED=y`、`CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`，待实机接 `27c0:0859` 触控屏实测 |
+| Wi-Fi 多 SSID 优先级切换 / USB-IP / UHID / BLE HOGP | **待实机验证** | 固件零告警编过且主机单测全绿，待刷机与 Linux 宿主机联调验收 |
+| TF 卡 4-bit SDMMC / SDSPI 挂载与稳定时钟上限 | **未使用 / 待实机验证** | 本项目所有配置持久化走片上 64 KB NVS，不依赖 TF 卡 |
+| 外部 `H1 (I2C)` / `H2 (GPIO/ADC)` / `H3 (UART0)` 接口 | **待实机验证** | 控制台与配置 CLI 已切至 `H3 (UART0: TX=43, RX=44)`，待实机接线验证 |

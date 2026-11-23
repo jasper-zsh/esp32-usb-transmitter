@@ -44,6 +44,9 @@ void display_draw_rect(int x, int y, int w, int h, uint16_t color);
 /** Draw horizontal line of width w (clipped to screen bounds). */
 void display_draw_hline(int x, int y, int w, uint16_t color);
 
+/** Draw vertical line of height h (clipped to screen bounds). */
+void display_draw_vline(int x, int y, int h, uint16_t color);
+
 /** Draw ASCII text at (x, y). If transparent_bg is true, background pixels are untouched. */
 void display_draw_text(int x, int y, const char *text, const bitmap_font_t *font,
                        uint16_t fg, uint16_t bg, bool transparent_bg);

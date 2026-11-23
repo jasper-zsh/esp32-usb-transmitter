@@ -22,9 +22,12 @@ static const char *TAG = "display";
 #define BL_LEDC_MAX_DUTY    ((1U << 10) - 1U)
 #define BL_LEDC_FREQ_HZ     5000
 
+#define DISPLAY_STRIPE_ROWS 15 /* 135 / 15 = 9 stripes; 240*15*2 = 7200B internal DMA */
+
 static esp_lcd_panel_io_handle_t s_io_handle = NULL;
 static esp_lcd_panel_handle_t s_panel_handle = NULL;
 static uint16_t *s_fb = NULL;
+static uint16_t *s_dma_stripe = NULL;
 static SemaphoreHandle_t s_flush_done_sem = NULL;
 
 static inline uint16_t rgb565_to_be(uint16_t color)
@@ -100,8 +103,17 @@ esp_err_t display_init(void)
     ESP_RETURN_ON_FALSE(s_flush_done_sem != NULL, ESP_ERR_NO_MEM, TAG, "create sem failed");
 
     const size_t fb_bytes = (size_t)BOARD_LCD_H_RES * BOARD_LCD_V_RES * sizeof(uint16_t);
-    s_fb = heap_caps_calloc(1, fb_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    const size_t stripe_bytes = (size_t)BOARD_LCD_H_RES * DISPLAY_STRIPE_ROWS * sizeof(uint16_t);
+
+    /* Keep full 64.8KB framebuffer in 2MB Quad PSRAM to preserve internal DRAM for BLE/Wi-Fi/USB */
+    s_fb = heap_caps_calloc(1, fb_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_fb == NULL) {
+        s_fb = heap_caps_calloc(1, fb_bytes, MALLOC_CAP_DEFAULT);
+    }
     ESP_RETURN_ON_FALSE(s_fb != NULL, ESP_ERR_NO_MEM, TAG, "alloc framebuffer failed");
+
+    s_dma_stripe = heap_caps_calloc(1, stripe_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    ESP_RETURN_ON_FALSE(s_dma_stripe != NULL, ESP_ERR_NO_MEM, TAG, "alloc DMA stripe failed");
 
     const spi_bus_config_t buscfg = {
         .sclk_io_num = BOARD_LCD_PIN_CLK,
@@ -109,7 +121,7 @@ esp_err_t display_init(void)
         .miso_io_num = -1,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = (int)fb_bytes,
+        .max_transfer_sz = (int)stripe_bytes,
     };
     ESP_RETURN_ON_ERROR(spi_bus_initialize(BOARD_LCD_SPI_HOST, &buscfg, SPI_DMA_CH_AUTO),
                         TAG, "spi bus init failed");
@@ -220,6 +232,11 @@ void display_draw_hline(int x, int y, int w, uint16_t color)
     display_fill_rect(x, y, w, 1, color);
 }
 
+void display_draw_vline(int x, int y, int h, uint16_t color)
+{
+    display_fill_rect(x, y, 1, h, color);
+}
+
 void display_draw_rect(int x, int y, int w, int h, uint16_t color)
 {
     if (w <= 0 || h <= 0) {
@@ -292,21 +309,28 @@ void display_draw_text_centered(int y, const char *text, const bitmap_font_t *fo
 
 esp_err_t display_flush(void)
 {
-    ESP_RETURN_ON_FALSE(s_panel_handle != NULL && s_fb != NULL,
+    ESP_RETURN_ON_FALSE(s_panel_handle != NULL && s_fb != NULL && s_dma_stripe != NULL,
                         ESP_ERR_INVALID_STATE, TAG, "display not initialized");
 
-    /* Clear any stale semaphore token before launching a new frame transfer. */
-    (void)xSemaphoreTake(s_flush_done_sem, 0);
+    for (int y = 0; y < BOARD_LCD_V_RES; y += DISPLAY_STRIPE_ROWS) {
+        int rows = BOARD_LCD_V_RES - y;
+        if (rows > DISPLAY_STRIPE_ROWS) {
+            rows = DISPLAY_STRIPE_ROWS;
+        }
+        const size_t bytes = (size_t)BOARD_LCD_H_RES * (size_t)rows * sizeof(uint16_t);
+        memcpy(s_dma_stripe, &s_fb[y * BOARD_LCD_H_RES], bytes);
 
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel_handle,
-                                                  0, 0,
-                                                  BOARD_LCD_H_RES, BOARD_LCD_V_RES,
-                                                  s_fb),
-                        TAG, "draw bitmap failed");
+        (void)xSemaphoreTake(s_flush_done_sem, 0);
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel_handle,
+                                                      0, y,
+                                                      BOARD_LCD_H_RES, y + rows,
+                                                      s_dma_stripe),
+                            TAG, "draw bitmap stripe y=%d failed", y);
 
-    if (xSemaphoreTake(s_flush_done_sem, pdMS_TO_TICKS(500)) != pdTRUE) {
-        ESP_LOGE(TAG, "SPI DMA flush timeout");
-        return ESP_ERR_TIMEOUT;
+        if (xSemaphoreTake(s_flush_done_sem, pdMS_TO_TICKS(500)) != pdTRUE) {
+            ESP_LOGE(TAG, "SPI DMA flush timeout at y=%d", y);
+            return ESP_ERR_TIMEOUT;
+        }
     }
     return ESP_OK;
 }
