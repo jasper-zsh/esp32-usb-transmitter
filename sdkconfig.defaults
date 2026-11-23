@@ -1,0 +1,28 @@
+# Waveshare ESP32-S3-GEEK (PCB V1.1) verified hardware baseline
+# See docs/HARDWARE.md for full schematic & physical probe evidence.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash: 16MB Quad NOR Flash (Winbond W25Q128JVSIQ, verified via esptool)
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# PSRAM: 2MB Quad SPI PSRAM (ESP32-S3R2, verified via esptool; DO NOT use OCT)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# CPU frequency
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Partition table
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Console via onboard native USB-Serial/JTAG (GPIO19/20)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# FreeRTOS tick rate (1000 Hz for clean ms timing)
+CONFIG_FREERTOS_HZ=1000
