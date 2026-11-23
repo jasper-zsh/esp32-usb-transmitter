@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Linux /dev/uhid bridge daemon for ESP32-S3-GEEK WIFI_HID mode.
+Generic Linux /dev/uhid bridge daemon for ESP32-S3-GEEK WIFI_HID mode.
 
-Receives arbitrary USB HID interfaces (exact VID/PID, Report Descriptor up to 4096B,
-Input Reports, bidirectional GET_REPORT / SET_REPORT) over TCP port 5555 and injects
-them directly into Linux kernel /dev/uhid (e.g. hid-multitouch -> /dev/input/eventX).
+Auto-discovers ESP32-S3-GEEK on the LAN via standard mDNS / DNS-SD (`_uhid._tcp.local.`),
+connects over TCP (default port 5555), receives arbitrary USB HID interfaces (exact VID/PID,
+Report Descriptor up to 4096B, Input Reports, bidirectional GET_REPORT / SET_REPORT), and
+injects them directly into Linux kernel /dev/uhid (e.g. hid-multitouch -> /dev/input/eventX).
 
 Zero third-party dependencies (Python 3 stdlib only).
 """
@@ -23,6 +24,8 @@ import sys
 import threading
 import time
 from typing import Callable, Dict, Optional, Tuple
+
+from mdns_discover import SERVICE_UHID, DiscoveredService, discover_first
 
 LOG = logging.getLogger("uhid_bridge")
 
@@ -61,7 +64,7 @@ UHID_DATA_MAX = 4096
 UHID_EVENT_SIZE = 4380  # sizeof(struct uhid_event)
 
 DEFAULT_TCP_PORT = 5555
-DEFAULT_BEACON_PORT = 5556
+DEFAULT_MDNS_SERVICE = SERVICE_UHID
 
 
 def pack_wire_frame(msg_type: int, payload: bytes = b"") -> bytes:
@@ -158,17 +161,6 @@ def pack_uhid_get_report_reply(req_id: int, err: int, data: bytes) -> bytes:
 
 def pack_uhid_set_report_reply(req_id: int, err: int) -> bytes:
     return struct.pack("<IIH", UHID_SET_REPORT_REPLY, req_id, err)
-
-
-def parse_beacon(line: str) -> Optional[Tuple[str, int]]:
-    """Parse 'ESP32-USBTX|v1|hid|<ip>|<port>|...' beacon line."""
-    parts = line.strip().split("|")
-    if len(parts) >= 5 and parts[0] == "ESP32-USBTX" and parts[1] == "v1" and parts[2] == "hid":
-        try:
-            return parts[3], int(parts[4])
-        except ValueError:
-            return None
-    return None
 
 
 class KernelUhidDevice:
@@ -411,32 +403,41 @@ class UhidBridgeClient:
             pass
 
 
-def discover_esp32_hid(beacon_port: int, timeout_s: float = 5.0) -> Optional[Tuple[str, int]]:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        sock.bind(("", beacon_port))
-        sock.settimeout(timeout_s)
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            try:
-                data, _ = sock.recvfrom(512)
-            except socket.timeout:
-                return None
-            parsed = parse_beacon(data.decode("utf-8", errors="replace"))
-            if parsed is not None:
-                return parsed
-    finally:
-        sock.close()
-    return None
+def discover_esp32_hid(
+    service_type: str = DEFAULT_MDNS_SERVICE,
+    timeout_s: float = 4.0,
+    device_id: str = "",
+    iface: str = "",
+) -> Optional[DiscoveredService]:
+    """Discover an ESP32-S3-GEEK WIFI_HID bridge via standard mDNS / DNS-SD."""
+    return discover_first(
+        service_type=service_type,
+        timeout_s=timeout_s,
+        device_id=device_id,
+        iface=iface,
+    )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Linux /dev/uhid bridge for ESP32-S3 WIFI_HID")
-    parser.add_argument("--host", default="", help="Fixed ESP32 IP (empty = UDP auto-discover)")
+    parser = argparse.ArgumentParser(
+        description="Linux /dev/uhid bridge daemon for ESP32-S3 WIFI_HID (mDNS / DNS-SD auto-discovery)"
+    )
+    parser.add_argument(
+        "--host", default="", help="Fixed ESP32 IP or .local hostname (empty = mDNS auto-discover)"
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_TCP_PORT, help="ESP32 TCP port (5555)")
     parser.add_argument(
-        "--beacon-port", type=int, default=DEFAULT_BEACON_PORT, help="UDP discovery port (5556)"
+        "--service",
+        default=DEFAULT_MDNS_SERVICE,
+        help=f"DNS-SD service type (default: {DEFAULT_MDNS_SERVICE})",
+    )
+    parser.add_argument(
+        "--device-id",
+        default="",
+        help="Optional 4-hex ESP32 device ID filter (matches TXT id=xxxx)",
+    )
+    parser.add_argument(
+        "--iface", default="", help="Optional local IPv4 address for mDNS multicast"
     )
     parser.add_argument("--verbose", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
@@ -455,16 +456,37 @@ def main() -> int:
     signal.signal(signal.SIGINT, _sig_handler)
     signal.signal(signal.SIGTERM, _sig_handler)
 
+    logged_searching = False
     while not client._stop_ev.is_set():
         target_host = args.host
         target_port = args.port
         if not target_host:
-            LOG.info("Waiting for ESP32 WIFI_HID UDP beacon on port %d...", args.beacon_port)
-            found = discover_esp32_hid(args.beacon_port, timeout_s=4.0)
-            if not found:
+            if not logged_searching:
+                LOG.info("Searching for ESP32 WIFI_HID via mDNS (%s)...", args.service)
+                logged_searching = True
+            else:
+                LOG.debug("Still searching for ESP32 WIFI_HID via mDNS (%s)...", args.service)
+            svc = discover_esp32_hid(
+                service_type=args.service,
+                timeout_s=4.0,
+                device_id=args.device_id,
+                iface=args.iface,
+            )
+            if svc is None:
                 continue
-            target_host, target_port = found
-            LOG.info("Discovered ESP32 WIFI_HID at %s:%d", target_host, target_port)
+            logged_searching = False
+            target_host, target_port = svc.ip, svc.port
+            LOG.info(
+                "Discovered %s (%s) at %s:%d (usb=%s %s:%s '%s')",
+                svc.name,
+                svc.hostname,
+                target_host,
+                target_port,
+                svc.usb_attached,
+                svc.vid,
+                svc.pid,
+                svc.product,
+            )
         try:
             client.run_session(target_host, target_port)
         except OSError as exc:

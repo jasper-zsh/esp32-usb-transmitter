@@ -10,6 +10,7 @@ extern "C" {
 typedef struct {
     void (*request_mode_switch)(app_mode_t new_mode);
     void (*request_wifi_rescan)(void);
+    void (*request_wifi_prov_toggle)(void);
     void (*request_ble_clear_bonds)(void);
 } app_control_ops_t;
 

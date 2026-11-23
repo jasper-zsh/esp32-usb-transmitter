@@ -15,6 +15,7 @@
 #include "ble_hid.h"
 #include "button_mgr.h"
 #include "config_server.h"
+#include "mdns_service.h"
 #include "touch_hid_codec.h"
 #include "uart_cli.h"
 #include "ui_screen.h"
@@ -319,6 +320,13 @@ static void request_wifi_rescan(void)
     }
 }
 
+static void request_wifi_prov_toggle(void)
+{
+    if (app_mode_is_wifi(s_cur_mode)) {
+        wifi_mgr_toggle_provisioning();
+    }
+}
+
 static void request_ble_clear_bonds(void)
 {
     if (s_cur_mode == APP_MODE_BLE_HID) {
@@ -336,7 +344,7 @@ static void on_button_event(button_event_t ev, void *ctx)
         if (s_cur_mode == APP_MODE_BLE_HID) {
             request_ble_clear_bonds();
         } else {
-            request_wifi_rescan();
+            request_wifi_prov_toggle();
         }
     }
 }
@@ -352,15 +360,28 @@ static bool wifi_link_is_busy(void)
     return false;
 }
 
+static const app_control_ops_t s_ctrl_ops = {
+    .request_mode_switch = request_mode_switch,
+    .request_wifi_rescan = request_wifi_rescan,
+    .request_wifi_prov_toggle = request_wifi_prov_toggle,
+    .request_ble_clear_bonds = request_ble_clear_bonds,
+};
+
 static void on_wifi_got_ip(const char *ip_str)
 {
     (void)ip_str;
-    static const app_control_ops_t ops = {
-        .request_mode_switch = request_mode_switch,
-        .request_wifi_rescan = request_wifi_rescan,
-        .request_ble_clear_bonds = request_ble_clear_bonds,
-    };
-    (void)config_server_start(&ops);
+    (void)config_server_start(&s_ctrl_ops);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(mdns_service_start());
+    mdns_service_set_paused(false);
+    mdns_service_sync_status();
+}
+
+static void on_wifi_prov_state(bool active)
+{
+    if (active) {
+        mdns_service_set_paused(true);
+        (void)config_server_start(&s_ctrl_ops);
+    }
 }
 
 static void apply_mode_switch(app_mode_t target)
@@ -375,6 +396,10 @@ static void apply_mode_switch(app_mode_t target)
 
     /* Crossing between Wi-Fi and BLE uses a clean <1s restart so only one radio stack runs at a time */
     if (app_mode_is_wifi(s_cur_mode) != app_mode_is_wifi(target)) {
+        if (app_mode_is_wifi(s_cur_mode)) {
+            mdns_service_stop();
+            wifi_mgr_stop_provisioning_sync();
+        }
         ui_screen_show_switching(target);
         vTaskDelay(pdMS_TO_TICKS(250));
         esp_restart();
@@ -394,10 +419,12 @@ static void apply_mode_switch(app_mode_t target)
     if (target == APP_MODE_WIFI_USBIP) {
         (void)usb_host_mgr_set_backend(USB_BACKEND_USBIP);
         ESP_ERROR_CHECK_WITHOUT_ABORT(usbip_server_start());
+        mdns_service_sync_status();
         ui_screen_toast("Mode: WiFi USB/IP", 1800);
     } else if (target == APP_MODE_WIFI_HID) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(wifi_hid_bridge_start());
         (void)usb_host_mgr_set_backend(USB_BACKEND_HID);
+        mdns_service_sync_status();
         ui_screen_toast("Mode: WiFi HID", 1800);
     }
 }
@@ -469,19 +496,14 @@ void app_main(void)
 
     /* 3. BOOT button (GPIO0) & UART0 CLI (H3 header) */
     s_rtc_stage = 3;
-    static const app_control_ops_t ctrl_ops = {
-        .request_mode_switch = request_mode_switch,
-        .request_wifi_rescan = request_wifi_rescan,
-        .request_ble_clear_bonds = request_ble_clear_bonds,
-    };
     BOOT_CHECK("button_mgr", button_mgr_init(on_button_event, NULL));
     s_rtc_stage = 4;
-    BOOT_CHECK("uart_cli", uart_cli_start(&ctrl_ops));
+    BOOT_CHECK("uart_cli", uart_cli_start(&s_ctrl_ops));
 
     /* 4. Start ONLY the selected radio stack (Wi-Fi OR NimBLE, never both simultaneously) */
     s_rtc_stage = 5;
     if (app_mode_is_wifi(s_cur_mode)) {
-        BOOT_CHECK("wifi_mgr", wifi_mgr_start(wifi_link_is_busy, on_wifi_got_ip));
+        BOOT_CHECK("wifi_mgr", wifi_mgr_start(wifi_link_is_busy, on_wifi_got_ip, on_wifi_prov_state));
         if (s_cur_mode == APP_MODE_WIFI_USBIP) {
             BOOT_CHECK("usbip_srv", usbip_server_start());
         } else {

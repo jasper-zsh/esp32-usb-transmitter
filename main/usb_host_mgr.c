@@ -1,4 +1,5 @@
 #include "usb_host_mgr.h"
+#include "mdns_service.h"
 #include "uhid_proto.h"
 #include "ui_screen.h"
 
@@ -171,6 +172,7 @@ static void publish_usb_ui(bool attached, uint8_t num_ifaces, uint8_t hid_ifaces
         }
     }
     ui_screen_update(usb_ui_mutator, &ctx);
+    mdns_service_sync_status();
 }
 
 typedef struct {
@@ -432,6 +434,55 @@ static void stop_hid_backend_locked(bool notify_detach)
     }
 }
 
+static void activate_touchscreen_multitouch(uint8_t iface_num, const hid_iface_meta_t *meta)
+{
+    if (meta == NULL || meta->kind != HID_IFACE_KIND_TOUCHSCREEN) {
+        return;
+    }
+
+    if (meta->feat_max_contacts_id != 0) {
+        uint8_t max_buf[4] = {0};
+        size_t max_got = 0;
+        usb_setup_packet_t get_max = {
+            .bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
+            .bRequest = USB_HID_REQ_GET_REPORT,
+            .wValue = (uint16_t)((0x03U << 8) | meta->feat_max_contacts_id),
+            .wIndex = iface_num,
+            .wLength = 2,
+        };
+        esp_err_t merr = do_sync_control(&get_max, max_buf, 2, &max_got);
+        ESP_LOGI(TAG, "HID IF%u GET_REPORT(MaxContacts 0x%02x) -> %s (len=%u, val=%u)",
+                 (unsigned)iface_num, (unsigned)meta->feat_max_contacts_id, esp_err_to_name(merr),
+                 (unsigned)max_got, (unsigned)((max_got >= 2) ? max_buf[1] : max_buf[0]));
+    }
+
+    if (meta->feat_dev_mode_id != 0) {
+        /*
+         * Match Linux hid-multitouch mt_set_modes(): directly write Device Mode = 0x02 (Multi-Input)
+         * with Device Identifier = 0x00. Do NOT issue GET_REPORT(0x21) first — wch.cn 27c0:0859 does
+         * not implement GET_REPORT(0x21) and echoes the raw USB SETUP header (a1 01 21), which would
+         * corrupt Device Identifier to 0x21 (out of Logical Max 0x0A).
+         */
+        uint8_t mode_pkt[3] = { meta->feat_dev_mode_id, 0x02U, 0x00U };
+        usb_setup_packet_t set_mode = {
+            .bmRequestType = USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
+            .bRequest = USB_HID_REQ_SET_REPORT,
+            .wValue = (uint16_t)((0x03U << 8) | meta->feat_dev_mode_id),
+            .wIndex = iface_num,
+            .wLength = 3,
+        };
+        esp_err_t serr = do_sync_control(&set_mode, mode_pkt, 3, NULL);
+        if (serr != ESP_OK) {
+            /* Fallback: some controllers omit Device Identifier and expect a 2-byte Feature report */
+            set_mode.wLength = 2;
+            serr = do_sync_control(&set_mode, mode_pkt, 2, NULL);
+        }
+        ESP_LOGI(TAG, "HID IF%u SET_REPORT(Multi-Input 0x%02x -> 0x02, id=0, len=%u) -> %s",
+                 (unsigned)iface_num, (unsigned)meta->feat_dev_mode_id,
+                 (unsigned)set_mode.wLength, esp_err_to_name(serr));
+    }
+}
+
 static void start_hid_backend_locked(void)
 {
     if (s_dev_hdl == NULL) {
@@ -546,6 +597,10 @@ static void start_hid_backend_locked(void)
                      (unsigned)slot->info.meta.touch_slots,
                      (unsigned)slot->info.meta.logical_max_x, (unsigned)slot->info.meta.logical_max_y,
                      (unsigned)ep_in_addr, (unsigned)slot->ep_in_mps);
+            /* Match Linux usbhid + hid-multitouch probe order: activate Multi-Input on IF0 before probing sibling IF1/IF2 */
+            if (slot->info.meta.kind == HID_IFACE_KIND_TOUCHSCREEN) {
+                activate_touchscreen_multitouch(intf->bInterfaceNumber, &slot->info.meta);
+            }
         } else {
             ESP_LOGW(TAG, "GET_DESCRIPTOR(HID Report) iface %u failed: %s",
                      (unsigned)intf->bInterfaceNumber, esp_err_to_name(rerr));
@@ -583,79 +638,6 @@ static void start_hid_backend_locked(void)
             (void)usb_host_interface_release(s_client_hdl, s_dev_hdl, intf->bInterfaceNumber);
             slot->claimed = false;
         }
-    }
-
-    /*
-     * Switch Touchscreen interfaces to Multi-Input mode (0x02) AFTER all sibling HID
-     * interfaces (e.g. IF2 Absolute Mouse) have finished SET_IDLE / GET_DESCRIPTOR so
-     * probing sibling interfaces cannot revert the controller back to Mouse mode.
-     */
-    for (uint8_t i = 0; i < hid_count; i++) {
-        hid_iface_slot_t *slot = &s_hid_slots[i];
-        if (!slot->active || slot->info.meta.kind != HID_IFACE_KIND_TOUCHSCREEN) {
-            continue;
-        }
-        const uint8_t iface_num = slot->info.iface_num;
-        const uint8_t feat_max_id = slot->info.meta.feat_max_contacts_id;
-        const uint8_t feat_mode_id = slot->info.meta.feat_dev_mode_id;
-        xSemaphoreGive(s_mgr_mutex);
-
-        if (feat_max_id != 0) {
-            uint8_t max_buf[4] = {0};
-            size_t max_got = 0;
-            usb_setup_packet_t get_max = {
-                .bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
-                .bRequest = USB_HID_REQ_GET_REPORT,
-                .wValue = (uint16_t)((0x03U << 8) | feat_max_id),
-                .wIndex = iface_num,
-                .wLength = 2,
-            };
-            esp_err_t merr = do_sync_control(&get_max, max_buf, 2, &max_got);
-            ESP_LOGI(TAG, "HID IF%u GET_REPORT(MaxContacts 0x%02x) -> %s (len=%u, val=%u)",
-                     (unsigned)iface_num, (unsigned)feat_max_id, esp_err_to_name(merr),
-                     (unsigned)max_got, (unsigned)((max_got >= 2) ? max_buf[1] : max_buf[0]));
-        }
-
-        if (feat_mode_id != 0) {
-            uint8_t dev_id = 0x00;
-            uint8_t cur_mode[4] = {0};
-            size_t cur_got = 0;
-            usb_setup_packet_t get_mode = {
-                .bmRequestType = USB_BM_REQUEST_TYPE_DIR_IN | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
-                .bRequest = USB_HID_REQ_GET_REPORT,
-                .wValue = (uint16_t)((0x03U << 8) | feat_mode_id),
-                .wIndex = iface_num,
-                .wLength = 3,
-            };
-            esp_err_t gerr = do_sync_control(&get_mode, cur_mode, 3, &cur_got);
-            ESP_LOGI(TAG, "HID IF%u GET_REPORT(DevMode 0x%02x) -> %s (len=%u, [%02x %02x %02x])",
-                     (unsigned)iface_num, (unsigned)feat_mode_id, esp_err_to_name(gerr),
-                     (unsigned)cur_got, cur_mode[0], cur_mode[1], cur_mode[2]);
-            if (gerr == ESP_OK && cur_got >= 3) {
-                dev_id = cur_mode[2];
-            }
-
-            uint8_t mode_pkt[3] = { feat_mode_id, 0x02, dev_id };
-            uint16_t mode_len = (gerr == ESP_OK && cur_got == 2) ? 2 : 3;
-            usb_setup_packet_t set_mode = {
-                .bmRequestType = USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_CLASS | USB_BM_REQUEST_TYPE_RECIP_INTERFACE,
-                .bRequest = USB_HID_REQ_SET_REPORT,
-                .wValue = (uint16_t)((0x03U << 8) | feat_mode_id),
-                .wIndex = iface_num,
-                .wLength = mode_len,
-            };
-            esp_err_t serr = do_sync_control(&set_mode, mode_pkt, mode_len, NULL);
-            if (serr != ESP_OK && mode_len == 3) {
-                /* Fallback: some controllers omit Device Identifier and expect 2-byte Feature report */
-                set_mode.wLength = 2;
-                serr = do_sync_control(&set_mode, mode_pkt, 2, NULL);
-            }
-            ESP_LOGI(TAG, "HID IF%u SET_REPORT(Multi-Input 0x%02x -> 0x02, len=%u) -> %s",
-                     (unsigned)iface_num, (unsigned)feat_mode_id,
-                     (unsigned)set_mode.wLength, esp_err_to_name(serr));
-        }
-
-        xSemaphoreTake(s_mgr_mutex, portMAX_DELAY);
     }
 
     publish_usb_ui(true, cfg->bNumInterfaces, hid_count);

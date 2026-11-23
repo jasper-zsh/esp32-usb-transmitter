@@ -8,7 +8,7 @@ extern "C" {
 
 typedef enum {
     BUTTON_EVENT_SHORT_PRESS = 0, /**< Released after 50ms..1200ms -> cycle mode */
-    BUTTON_EVENT_LONG_PRESS  = 1, /**< Held >= 3000ms -> context action (BLE clear / Wi-Fi rescan) */
+    BUTTON_EVENT_LONG_PRESS  = 1, /**< Held >= 3000ms -> context action (BLE clear / Wi-Fi SoftAP setup) */
 } button_event_t;
 
 typedef void (*button_event_cb_t)(button_event_t event, void *ctx);

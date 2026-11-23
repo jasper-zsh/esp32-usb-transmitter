@@ -46,9 +46,7 @@ static inline const char *app_mode_cli_name(app_mode_t mode)
 #define APP_USB_STR_MAX_LEN     48
 
 #define APP_USBIP_TCP_PORT      3240
-#define APP_USBIP_BEACON_PORT   3241
 #define APP_WIFI_HID_TCP_PORT   5555
-#define APP_WIFI_HID_BEACON_PORT 5556
 #define APP_CONFIG_HTTP_PORT    80
 
 typedef struct {
@@ -70,6 +68,7 @@ typedef enum {
     NET_STATE_SCANNING,
     NET_STATE_CONNECTING,
     NET_STATE_CONNECTED,
+    NET_STATE_PROVISIONING,
 } net_state_t;
 
 typedef enum {
@@ -101,6 +100,15 @@ typedef struct {
     int8_t wifi_rssi;
     uint8_t wifi_priority;
     char ip_addr[20];
+
+    /* SoftAP Captive Portal provisioning status */
+    bool prov_active;
+    bool prov_testing;
+    bool prov_last_ok;
+    uint8_t prov_ap_clients;
+    char prov_ap_ssid[APP_SSID_MAX_LEN + 1];
+    char prov_ap_ip[20];
+    char prov_status_msg[40];
 
     ble_state_t ble_state;
     bool ble_encrypted;

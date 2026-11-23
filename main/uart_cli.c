@@ -1,5 +1,6 @@
 #include "uart_cli.h"
 #include "app_config.h"
+#include "mdns_service.h"
 #include "ui_screen.h"
 
 #include <ctype.h>
@@ -58,6 +59,7 @@ static void print_help(void)
     printf("  wifi add <prio> <ssid> [pass] Add/update SSID (prio 1=highest..99)\n");
     printf("  wifi del <ssid>               Remove SSID from NVS\n");
     printf("  wifi scan                     Force immediate priority AP rescan\n");
+    printf("  wifi setup                    Toggle SoftAP Captive Portal setup\n");
     printf("  ble clear                     Clear BLE bonds & re-advertise\n");
     printf("  cfg reset                     Reset NVS config (re-apply seed)\n");
     printf("  reboot                        Software restart\n\n");
@@ -69,9 +71,15 @@ static void cmd_status(void)
     ui_screen_get_status(&st);
     printf("\nMode   : %s (%s)\n", app_mode_name(st.mode), app_mode_cli_name(st.mode));
     if (app_mode_is_wifi(st.mode)) {
+        char mdns_raw[MDNS_SERVICE_HOSTNAME_MAX] = {0};
+        const char *svc = mdns_service_type_for_mode(st.mode);
         printf("Wi-Fi  : state=%d ssid=%s prio=%u rssi=%d ip=%s\n",
                (int)st.wifi_state, st.wifi_ssid, (unsigned)st.wifi_priority,
                (int)st.wifi_rssi, st.ip_addr);
+        if (mdns_service_get_hostname(mdns_raw, sizeof(mdns_raw))) {
+            printf("mDNS   : %s.local (%s._tcp:%u)\n",
+                   mdns_raw, svc ? svc : "-", (unsigned)mdns_service_port_for_mode(st.mode));
+        }
         printf("Client : connected=%s peer=%s\n",
                st.bridge_client_connected ? "yes" : "no", st.bridge_client_ip);
     } else {
@@ -166,8 +174,15 @@ static void handle_command(char *line)
             } else {
                 printf("Wi-Fi is not active in current mode\n");
             }
+        } else if (strcmp(argv[1], "setup") == 0) {
+            if (s_ops.request_wifi_prov_toggle) {
+                s_ops.request_wifi_prov_toggle();
+                printf("Toggled SoftAP provisioning\n");
+            } else {
+                printf("Wi-Fi is not active in current mode\n");
+            }
         } else {
-            printf("Usage: wifi list | wifi add <prio> <ssid> [pass] | wifi del <ssid> | wifi scan\n");
+            printf("Usage: wifi list | wifi add <prio> <ssid> [pass] | wifi del <ssid> | wifi scan | wifi setup\n");
         }
     } else if (strcmp(argv[0], "ble") == 0 && argc >= 2 && strcmp(argv[1], "clear") == 0) {
         if (s_ops.request_ble_clear_bonds) {

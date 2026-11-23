@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "app_types.h"
+#include "dns_portal.h"
+#include "mdns_service.h"
 #include "touch_hid_codec.h"
 #include "usbip_proto.h"
 #include "wifi_priority.h"
@@ -318,12 +320,161 @@ static void test_wifi_priority_roaming(void)
     printf("  PASS\n");
 }
 
+static void test_dns_captive_portal_builder(void)
+{
+    printf("[TEST] Captive Portal DNS reply builder (A, AAAA, HTTPS, malformed packets)...\n");
+    const uint8_t ap_ip[4] = {192, 168, 4, 1};
+    uint8_t rsp[256];
+
+    /* Standard A query for "captive.apple.com" (ID=0x1234, RD=1, QDCOUNT=1, QTYPE=A, QCLASS=IN) */
+    const uint8_t q_a[] = {
+        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        7, 'c','a','p','t','i','v','e',
+        5, 'a','p','p','l','e',
+        3, 'c','o','m', 0,
+        0x00, 0x01, /* TYPE A */
+        0x00, 0x01  /* CLASS IN */
+    };
+    int rlen = dns_portal_build_reply(q_a, sizeof(q_a), ap_ip, rsp, sizeof(rsp));
+    assert(rlen == (int)sizeof(q_a) + 16);
+    assert(rsp[0] == 0x12 && rsp[1] == 0x34);
+    assert(rsp[2] == 0x85 && rsp[3] == 0x00); /* QR=1, AA=1, RD=1, RCODE=0 */
+    assert(rsp[6] == 0x00 && rsp[7] == 0x01); /* ANCOUNT=1 */
+    /* Answer record: pointer 0xC00C, TYPE A, CLASS IN, TTL 60, RDLEN 4, 192.168.4.1 */
+    const uint8_t *ans = rsp + sizeof(q_a);
+    assert(ans[0] == 0xC0 && ans[1] == 0x0C);
+    assert(ans[2] == 0x00 && ans[3] == 0x01);
+    assert(ans[4] == 0x00 && ans[5] == 0x01);
+    assert(ans[9] == 60 && ans[10] == 0x00 && ans[11] == 0x04);
+    assert(ans[12] == 192 && ans[13] == 168 && ans[14] == 4 && ans[15] == 1);
+
+    /* AAAA query (type 28) -> clean NOERROR with ANCOUNT=0 so phone falls back to IPv4 immediately */
+    uint8_t q_aaaa[sizeof(q_a)];
+    memcpy(q_aaaa, q_a, sizeof(q_a));
+    q_aaaa[sizeof(q_aaaa) - 3] = 28; /* TYPE AAAA */
+    rlen = dns_portal_build_reply(q_aaaa, sizeof(q_aaaa), ap_ip, rsp, sizeof(rsp));
+    assert(rlen == (int)sizeof(q_aaaa));
+    assert(rsp[2] == 0x85 && rsp[3] == 0x00);
+    assert(rsp[6] == 0x00 && rsp[7] == 0x00); /* ANCOUNT=0 */
+
+    /* HTTPS/SVCB query (type 65) -> clean NOERROR with ANCOUNT=0 */
+    uint8_t q_https[sizeof(q_a)];
+    memcpy(q_https, q_a, sizeof(q_a));
+    q_https[sizeof(q_https) - 3] = 65; /* TYPE HTTPS */
+    rlen = dns_portal_build_reply(q_https, sizeof(q_https), ap_ip, rsp, sizeof(rsp));
+    assert(rlen == (int)sizeof(q_https));
+    assert(rsp[7] == 0x00);
+
+    /* Ignore DNS response packets (QR=1), truncated packets, and invalid label lengths */
+    uint8_t q_resp[sizeof(q_a)];
+    memcpy(q_resp, q_a, sizeof(q_a));
+    q_resp[2] = 0x81;
+    assert(dns_portal_build_reply(q_resp, sizeof(q_resp), ap_ip, rsp, sizeof(rsp)) == -1);
+    assert(dns_portal_build_reply(q_a, 10, ap_ip, rsp, sizeof(rsp)) == -1);
+    assert(dns_portal_build_reply(q_a, sizeof(q_a), ap_ip, rsp, sizeof(q_a) + 8) == -1);
+
+    uint8_t q_bad_label[16] = {0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0,0,0,0,0,0, 40, 'a','b','c'};
+    assert(dns_portal_build_reply(q_bad_label, sizeof(q_bad_label), ap_ip, rsp, sizeof(rsp)) == -1);
+    printf("  PASS\n");
+}
+
+static const char *find_txt_val(const mdns_service_txt_set_t *set, const char *key)
+{
+    for (size_t i = 0; i < set->count; i++) {
+        if (strcmp(set->items[i].key, key) == 0) {
+            return set->items[i].value;
+        }
+    }
+    return NULL;
+}
+
+static void test_mdns_service_helpers(void)
+{
+    printf("[TEST] mDNS / DNS-SD identity & TXT record builders (USB/IP, UHID, HTTP)...\n");
+
+    const uint8_t mac[6] = {0x34, 0x85, 0x18, 0x99, 0xA1, 0xB2};
+    char host[MDNS_SERVICE_HOSTNAME_MAX];
+    char inst[MDNS_SERVICE_INSTANCE_MAX];
+    char id_hex[MDNS_SERVICE_ID_MAX];
+    mdns_service_format_identity(mac, host, sizeof(host), inst, sizeof(inst), id_hex, sizeof(id_hex));
+    assert(strcmp(host, "esp32-usbtx-a1b2") == 0);
+    assert(strcmp(inst, "ESP32 USB Transmitter A1B2") == 0);
+    assert(strcmp(id_hex, "a1b2") == 0);
+
+    assert(strcmp(mdns_service_type_for_mode(APP_MODE_WIFI_USBIP), "_usbip") == 0);
+    assert(strcmp(mdns_service_type_for_mode(APP_MODE_WIFI_HID), "_uhid") == 0);
+    assert(mdns_service_type_for_mode(APP_MODE_BLE_HID) == NULL);
+    assert(mdns_service_port_for_mode(APP_MODE_WIFI_USBIP) == APP_USBIP_TCP_PORT);
+    assert(mdns_service_port_for_mode(APP_MODE_WIFI_HID) == APP_WIFI_HID_TCP_PORT);
+    assert(mdns_service_port_for_mode(APP_MODE_BLE_HID) == 0);
+
+    /* Sanitizer trims surrounding whitespace, collapses spaces, drops non-ASCII/control bytes */
+    char clean[32];
+    mdns_service_sanitize_txt_value("  wch.cn\x01  Touch\tScreen\xC3\xA9  ", clean, sizeof(clean));
+    assert(strcmp(clean, "wch.cn TouchScreen") == 0);
+
+    /* WIFI_USBIP attached */
+    app_status_t st;
+    memset(&st, 0, sizeof(st));
+    st.mode = APP_MODE_WIFI_USBIP;
+    st.usb_attached = true;
+    st.usb_vid = 0x27C0;
+    st.usb_pid = 0x0859;
+    snprintf(st.usb_product, sizeof(st.usb_product), "  TouchScreen  ");
+
+    mdns_service_txt_set_t txt;
+    size_t n = mdns_service_build_bridge_txt(&st, id_hex, &txt);
+    assert(n == 8);
+    assert(strcmp(find_txt_val(&txt, "v"), "1") == 0);
+    assert(strcmp(find_txt_val(&txt, "mode"), "usbip") == 0);
+    assert(strcmp(find_txt_val(&txt, "id"), "a1b2") == 0);
+    assert(strcmp(find_txt_val(&txt, "usb"), "1") == 0);
+    assert(strcmp(find_txt_val(&txt, "busid"), "1-1") == 0);
+    assert(strcmp(find_txt_val(&txt, "vid"), "27c0") == 0);
+    assert(strcmp(find_txt_val(&txt, "pid"), "0859") == 0);
+    assert(strcmp(find_txt_val(&txt, "product"), "TouchScreen") == 0);
+
+    /* WIFI_USBIP detached -> busid=none, usb=0, product omitted */
+    st.usb_attached = false;
+    n = mdns_service_build_bridge_txt(&st, id_hex, &txt);
+    assert(n == 7);
+    assert(strcmp(find_txt_val(&txt, "usb"), "0") == 0);
+    assert(strcmp(find_txt_val(&txt, "busid"), "none") == 0);
+    assert(strcmp(find_txt_val(&txt, "vid"), "0000") == 0);
+    assert(find_txt_val(&txt, "product") == NULL);
+
+    /* WIFI_HID attached */
+    st.mode = APP_MODE_WIFI_HID;
+    st.usb_attached = true;
+    st.usb_hid_ifaces = 3;
+    n = mdns_service_build_bridge_txt(&st, id_hex, &txt);
+    assert(n == 9);
+    assert(strcmp(find_txt_val(&txt, "mode"), "hid") == 0);
+    assert(strcmp(find_txt_val(&txt, "proto"), "uhid-v1") == 0);
+    assert(strcmp(find_txt_val(&txt, "ifaces"), "3") == 0);
+    assert(strcmp(find_txt_val(&txt, "product"), "TouchScreen") == 0);
+
+    /* BLE mode -> 0 TXT items */
+    st.mode = APP_MODE_BLE_HID;
+    assert(mdns_service_build_bridge_txt(&st, id_hex, &txt) == 0);
+
+    /* HTTP TXT */
+    assert(mdns_service_build_http_txt(APP_MODE_WIFI_HID, id_hex, &txt) == 3);
+    assert(strcmp(find_txt_val(&txt, "path"), "/") == 0);
+    assert(strcmp(find_txt_val(&txt, "mode"), "hid") == 0);
+    assert(strcmp(find_txt_val(&txt, "id"), "a1b2") == 0);
+
+    printf("  PASS\n");
+}
+
 int main(void)
 {
     test_ble_report_map_structure();
     test_wch_descriptor_and_touch_codec();
     test_usbip_wire_protocol();
     test_wifi_priority_roaming();
+    test_dns_captive_portal_builder();
+    test_mdns_service_helpers();
     printf("\nALL C HOST UNIT TESTS PASSED!\n");
     return 0;
 }

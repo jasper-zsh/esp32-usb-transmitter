@@ -122,13 +122,22 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
 
     display_clear(bg_main);
 
+    const bool is_wifi_prov = app_mode_is_wifi(st->mode) && (st->wifi_state == NET_STATE_PROVISIONING);
+
     /* ==================== Header Bar (y = 0..19) ==================== */
     display_fill_rect(1, 1, BOARD_LCD_H_RES - 2, 18, bg_header);
     display_draw_hline(0, 19, BOARD_LCD_H_RES, border);
-    display_draw_text(5, 4, app_mode_name(st->mode), &g_font12, mode_color, bg_header, true);
+    display_draw_text(5, 4,
+                      is_wifi_prov ? "WIFI SETUP" : app_mode_name(st->mode),
+                      &g_font12,
+                      is_wifi_prov ? amber : mode_color,
+                      bg_header, true);
 
     char hdr_mid[24] = {0};
-    if (app_mode_is_wifi(st->mode)) {
+    if (is_wifi_prov) {
+        snprintf(hdr_mid, sizeof(hdr_mid), "%s",
+                 (st->mode == APP_MODE_WIFI_USBIP) ? "USB/IP" : "HID");
+    } else if (app_mode_is_wifi(st->mode)) {
         if (st->wifi_state == NET_STATE_CONNECTED) {
             snprintf(hdr_mid, sizeof(hdr_mid), "P%u %ddB",
                      (unsigned)st->wifi_priority, (int)st->wifi_rssi);
@@ -148,7 +157,10 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
 
     uint16_t link_dot = amber;
     const char *link_tag = "WAIT";
-    if (app_mode_is_wifi(st->mode)) {
+    if (is_wifi_prov) {
+        link_dot = (st->prov_last_ok || st->prov_ap_clients > 0) ? emerald : amber;
+        link_tag = st->prov_testing ? "TRY " : "AP  ";
+    } else if (app_mode_is_wifi(st->mode)) {
         if (st->wifi_state == NET_STATE_CONNECTED) {
             link_dot = st->bridge_client_connected ? emerald : cyan;
             link_tag = st->bridge_client_connected ? "LINK" : "RDY ";
@@ -174,6 +186,52 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
     display_fill_rect(192, 7, 6, 6, link_dot);
     display_draw_text(202, 4, link_tag, &g_font12, white, bg_header, true);
 
+    if (is_wifi_prov) {
+        /* ==================== SoftAP Captive Portal Card (y = 22..118) ==================== */
+        const uint16_t card_border = st->prov_last_ok ? emerald : amber;
+        display_fill_rect(4, 23, BOARD_LCD_H_RES - 8, 93, bg_card);
+        display_draw_rect(4, 23, BOARD_LCD_H_RES - 8, 93, card_border);
+
+        char ap_line[36];
+        char ssid_short[24];
+        trunc_copy(ssid_short, sizeof(ssid_short),
+                   st->prov_ap_ssid[0] ? st->prov_ap_ssid : "USBTX-Setup", 22);
+        snprintf(ap_line, sizeof(ap_line), "AP:   %s", ssid_short);
+        display_draw_text(10, 29, ap_line, &g_font12, white, bg_card, true);
+
+        display_draw_text(10, 46, "AUTH: OPEN (No Password)", &g_font12, emerald, bg_card, true);
+
+        char url_line[36];
+        snprintf(url_line, sizeof(url_line), "URL:  http://%s",
+                 st->prov_ap_ip[0] ? st->prov_ap_ip : "192.168.4.1");
+        display_draw_text(10, 63, url_line, &g_font12, cyan, bg_card, true);
+
+        display_draw_hline(10, 80, BOARD_LCD_H_RES - 20, border);
+
+        char st_line[36];
+        uint16_t st_color = muted;
+        if (st->prov_testing) {
+            trunc_copy(st_line, sizeof(st_line),
+                       st->prov_status_msg[0] ? st->prov_status_msg : "Connecting Wi-Fi...", 30);
+            st_color = amber;
+        } else if (st->prov_last_ok) {
+            trunc_copy(st_line, sizeof(st_line),
+                       st->prov_status_msg[0] ? st->prov_status_msg : "Connected!", 30);
+            st_color = emerald;
+        } else if (st->prov_status_msg[0] != '\0') {
+            trunc_copy(st_line, sizeof(st_line), st->prov_status_msg, 30);
+            st_color = rose;
+        } else if (st->prov_ap_clients > 0) {
+            snprintf(st_line, sizeof(st_line), "Client joined (%u) - Open Web",
+                     (unsigned)st->prov_ap_clients);
+            st_color = emerald;
+        } else {
+            snprintf(st_line, sizeof(st_line), "Join AP on phone/PC to setup");
+            st_color = muted;
+        }
+        display_draw_text(10, 86, st_line, &g_font12, st_color, bg_card, true);
+        display_draw_text(10, 104, "Captive Portal pops up automatically", &g_font8, dim, bg_card, true);
+    } else {
     /* ==================== Row 1 (y = 21): Wireless Link ==================== */
     char link_line[48];
     uint16_t link_color = muted;
@@ -190,7 +248,7 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
                 link_color = white;
             }
         } else if (st->wifi_state == NET_STATE_NO_PROFILES) {
-            snprintf(link_line, sizeof(link_line), "WiFi:No SSID (UART0:wifi add)");
+            snprintf(link_line, sizeof(link_line), "WiFi:No SSID (Hold 3s:AP)");
             link_color = rose;
         } else if (st->wifi_state == NET_STATE_CONNECTING) {
             char ssid_short[20];
@@ -198,7 +256,7 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
             snprintf(link_line, sizeof(link_line), "WiFi:Joining %s", ssid_short);
             link_color = amber;
         } else {
-            snprintf(link_line, sizeof(link_line), "WiFi:Scanning priority APs...");
+            snprintf(link_line, sizeof(link_line), "WiFi:Scanning... (3s:SetupAP)");
             link_color = amber;
         }
     } else {
@@ -293,8 +351,8 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
                  (unsigned long)st->tx_packets, (unsigned long)st->rx_packets);
         snprintf(u2, sizeof(u2), "Rate:%3u URB/s  Ifaces:%u",
                  (unsigned)st->hid_rate_hz, (unsigned)st->usb_num_ifaces);
-        snprintf(u3, sizeof(u3), "TCP:%u  Beacon:%u  USB Addr:%u",
-                 (unsigned)APP_USBIP_TCP_PORT, (unsigned)APP_USBIP_BEACON_PORT,
+        snprintf(u3, sizeof(u3), "TCP:%u  mDNS:_usbip  USB:%u",
+                 (unsigned)APP_USBIP_TCP_PORT,
                  (unsigned)st->usb_dev_addr);
         display_draw_text(6, 70, u1, &g_font12, white, bg_main, true);
         display_draw_text(6, 87, u2, &g_font12, st->bridge_client_connected ? emerald : muted, bg_main, true);
@@ -460,18 +518,22 @@ void ui_render_frame_ex(const app_status_t *st, int64_t now_ms, uint32_t free_in
             }
         }
     }
+    } /* end if (!is_wifi_prov) */
 
     /* ==================== Footer Bar (y = 120..133) ==================== */
     display_draw_hline(1, 120, BOARD_LCD_H_RES - 2, border);
     if (st->toast[0] != '\0' && now_ms < st->toast_until_ms) {
-        display_fill_rect(1, 121, BOARD_LCD_H_RES - 2, 13, mode_color);
+        display_fill_rect(1, 121, BOARD_LCD_H_RES - 2, 13, is_wifi_prov ? amber : mode_color);
         char toast_short[32];
         trunc_copy(toast_short, sizeof(toast_short), st->toast, 30);
-        display_draw_text_centered(121, toast_short, &g_font12, bg_main, mode_color, true);
+        display_draw_text_centered(121, toast_short, &g_font12, bg_main,
+                                   is_wifi_prov ? amber : mode_color, true);
     } else {
-        const char *hint = app_mode_is_wifi(st->mode)
-                               ? "BTN:Mode  3s:Rescan"
-                               : "BTN:Mode  3s:Unpair";
+        const char *hint = is_wifi_prov
+                               ? "BTN:Mode  3s:Exit AP"
+                               : (app_mode_is_wifi(st->mode)
+                                      ? "BTN:Mode  3s:SetupAP"
+                                      : "BTN:Mode  3s:Unpair");
         display_draw_text(5, 124, hint, &g_font8, muted, bg_main, true);
 
         char ram_str[16];

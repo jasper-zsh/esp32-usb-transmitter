@@ -19,6 +19,7 @@ typedef struct {
     char ssid[APP_SSID_MAX_LEN + 1];
     int8_t rssi;
     uint8_t channel;
+    bool encrypted;
 } wifi_scanned_ap_t;
 
 typedef struct {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Read-only prerequisite checker for Linux host deployment.
-# Run on the Linux host when ready to deploy to verify which modes are immediately supported.
+# Read-only prerequisite checker for generic Linux host deployment.
+# Verifies kernel support for WIFI_HID (/dev/uhid), WIFI_USBIP (vhci-hcd + usbip),
+# HID Multi-Touch, and LAN mDNS / DNS-SD discovery.
 set -euo pipefail
 
 echo "=== Kernel ==="
@@ -41,4 +42,17 @@ if lsmod | grep -q '^hid_multitouch' || modprobe -n hid-multitouch 2>/dev/null; 
     echo "[OK] hid-multitouch driver available"
 else
     echo "[INFO] Check built-in HID_MULTITOUCH via /proc/config.gz if present"
+fi
+
+echo ""
+echo "=== 4. LAN mDNS / DNS-SD discovery (UDP 5353, 224.0.0.251) ==="
+if command -v python3 >/dev/null 2>&1; then
+    echo "[OK] python3 found: $(python3 --version) (built-in stdlib mDNS discovery ready)"
+else
+    echo "[MISS] python3 not found"
+fi
+if command -v avahi-browse >/dev/null 2>&1; then
+    echo "[OK] avahi-browse available (optional CLI inspection: avahi-browse -rt _uhid._tcp _usbip._tcp)"
+else
+    echo "[INFO] avahi-browse not installed (optional; host/linux/mdns_discover.py works without avahi)"
 fi

@@ -12,6 +12,8 @@ idf_component_register(
         "uart_cli.c"
         "config_server.c"
         "touch_hid_codec.c"
+        "dns_portal.c"
+        "mdns_service.c"
         "wifi_priority.c"
         "wifi_mgr.c"
         "usbip_proto.c"
@@ -33,6 +35,7 @@ idf_component_register(
         esp_timer
         esp_wifi
         lwip
+        mdns
         nvs_flash
         usb
 )
