@@ -1,0 +1,15 @@
+# Waveshare ESP32-S3-Zero (ESP32-S3FH4R2: 4MB Quad Flash + 2MB Quad PSRAM, WS2812B on GPIO21)
+# Build with:
+#   idf.py -B build-zero -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.zero" build
+# See docs/HARDWARE_ZERO.md for schematic & pinout details.
+
+CONFIG_USBTX_BOARD_ZERO=y
+CONFIG_USBTX_ZERO_LED_ORDER_RGB=y
+CONFIG_USBTX_ZERO_LED_MAX_BRIGHTNESS=50
+
+# Flash: 4MB Quad NOR Flash (in-package ESP32-S3FH4R2)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=n
+
+# Partition table sized for 4MB Flash (64KB NVS + 3968KB factory app)
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_4mb.csv"

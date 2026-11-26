@@ -1,5 +1,5 @@
 #include "button_mgr.h"
-#include "board_geek.h"
+#include "board.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +30,7 @@ static void button_task(void *arg)
     }
 
     bool pressed = false;
+    bool hold_pending_fired = false;
     bool long_fired = false;
     int64_t press_start_ms = 0;
 
@@ -39,12 +40,20 @@ static void button_task(void *arg)
 
         if (raw_low && !pressed) {
             pressed = true;
+            hold_pending_fired = false;
             long_fired = false;
             press_start_ms = now_ms;
         } else if (raw_low && pressed) {
             const int64_t held_ms = now_ms - press_start_ms;
+            if (!hold_pending_fired && !long_fired && held_ms > BTN_SHORT_MAX_MS) {
+                hold_pending_fired = true;
+                if (s_cb != NULL) {
+                    s_cb(BUTTON_EVENT_HOLD_PENDING, s_cb_ctx);
+                }
+            }
             if (!long_fired && held_ms >= BTN_LONG_MS) {
                 long_fired = true;
+                hold_pending_fired = false;
                 ESP_LOGI(TAG, "BOOT button long press (%lld ms)", (long long)held_ms);
                 if (s_cb != NULL) {
                     s_cb(BUTTON_EVENT_LONG_PRESS, s_cb_ctx);
@@ -58,7 +67,12 @@ static void button_task(void *arg)
                 if (s_cb != NULL) {
                     s_cb(BUTTON_EVENT_SHORT_PRESS, s_cb_ctx);
                 }
+            } else if (!long_fired && hold_pending_fired) {
+                if (s_cb != NULL) {
+                    s_cb(BUTTON_EVENT_HOLD_CANCELED, s_cb_ctx);
+                }
             }
+            hold_pending_fired = false;
             long_fired = false;
         }
 

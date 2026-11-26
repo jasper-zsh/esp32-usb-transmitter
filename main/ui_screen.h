@@ -23,6 +23,21 @@ void ui_screen_get_status(app_status_t *out_status);
 typedef void (*ui_status_mutator_t)(app_status_t *st, void *ctx);
 void ui_screen_update(ui_status_mutator_t mutator, void *ctx);
 
+typedef enum {
+    UI_FEEDBACK_USB_ATTACH = 0,
+    UI_FEEDBACK_USB_DETACH,
+    UI_FEEDBACK_MODE_HOT_SWITCH,
+    UI_FEEDBACK_PROV_TOGGLE,
+    UI_FEEDBACK_BLE_CLEAR_BONDS,
+    UI_FEEDBACK_ACTION_REJECTED,
+} ui_feedback_event_t;
+
+/** Notify UI of BOOT button long-press pending state (held >1.2s toward 3.0s trigger). */
+void ui_screen_notify_button_hold(bool pending);
+
+/** Trigger short visual feedback on headless/LED boards (no-op on LCD boards). */
+void ui_screen_notify_event(ui_feedback_event_t ev);
+
 /** Show a temporary bottom banner toast for duration_ms (e.g. "Mode -> BLE HID"). */
 void ui_screen_toast(const char *msg, uint32_t duration_ms);
 

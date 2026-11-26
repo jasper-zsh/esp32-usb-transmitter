@@ -1,5 +1,6 @@
 #include "uart_cli.h"
 #include "app_config.h"
+#include "board.h"
 #include "mdns_service.h"
 #include "ui_screen.h"
 
@@ -52,7 +53,7 @@ static int tokenize_line(char *line, char *argv[], int max_args)
 
 static void print_help(void)
 {
-    printf("\n=== ESP32-S3-GEEK USB Transmitter CLI (UART0) ===\n");
+    printf("\n=== %s USB Transmitter CLI (UART0) ===\n", BOARD_NAME);
     printf("  status                        Show runtime status\n");
     printf("  mode <usbip|hid|ble>          Switch mode (persisted in NVS)\n");
     printf("  wifi list                     List prioritized Wi-Fi SSIDs (NVS)\n");

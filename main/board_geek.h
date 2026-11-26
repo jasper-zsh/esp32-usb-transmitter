@@ -8,6 +8,10 @@
  * Single source of truth: docs/HARDWARE.md & docs/reference/ESP32-S3-GEEK-Schematic1.pdf
  */
 
+#define BOARD_NAME              "ESP32-S3-GEEK"
+#define BOARD_HAS_DISPLAY       1
+#define BOARD_HAS_RGB_LED       0
+
 /* 1.14" IPS LCD (ST7789P3, native 135x240, default landscape 240x135) */
 #define BOARD_LCD_SPI_HOST      SPI2_HOST
 #define BOARD_LCD_PIXEL_CLK_HZ  (40 * 1000 * 1000)

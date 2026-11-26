@@ -703,6 +703,7 @@ static void handle_device_attached(uint8_t dev_addr)
              s_product_str, (int)s_dev_speed, (unsigned)num_ifaces);
 
     publish_usb_ui(true, num_ifaces, 0);
+    ui_screen_notify_event(UI_FEEDBACK_USB_ATTACH);
     ui_screen_toast("USB Attached", 1500);
 
     if (s_backend == USB_BACKEND_HID) {
@@ -753,6 +754,7 @@ static void handle_device_gone(usb_device_handle_t gone_hdl)
     memset(&s_dev_desc, 0, sizeof(s_dev_desc));
 
     publish_usb_ui(false, 0, 0);
+    ui_screen_notify_event(UI_FEEDBACK_USB_DETACH);
     ui_screen_toast("USB Detached", 1500);
     xSemaphoreGive(s_mgr_mutex);
 }

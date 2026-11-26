@@ -1,5 +1,6 @@
 #include "config_server.h"
 #include "app_config.h"
+#include "board.h"
 #include "mdns_service.h"
 #include "ui_screen.h"
 #include "wifi_mgr.h"
@@ -114,7 +115,7 @@ static const char *s_index_html =
     ".tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;background:#1e293b;color:#cbd5e1}"
     "label.chk{font-size:12px;color:#94a3b8;display:flex;align-items:center;gap:4px;user-select:none}"
     "</style></head><body>"
-    "<h1>ESP32-S3-GEEK USB Transmitter</h1>"
+    "<h1>" BOARD_NAME " USB Transmitter</h1>"
     "<section id=pb class=banner style='display:none'></section>"
     "<section id=st>Loading...</section>"
     "<section><div class=row style='justify-content:space-between'><h3>Nearby Wi-Fi</h3>"
@@ -228,13 +229,14 @@ static esp_err_t handle_api_status(httpd_req_t *req)
 
     char buf[1152];
     snprintf(buf, sizeof(buf),
-             "{\"mode\":\"%s\",\"mode_cli\":\"%s\",\"ssid\":\"%s\",\"priority\":%u,\"rssi\":%d,"
+             "{\"board\":\"%s\",\"mode\":\"%s\",\"mode_cli\":\"%s\",\"ssid\":\"%s\",\"priority\":%u,\"rssi\":%d,"
              "\"wifi_connected\":%s,\"ip\":\"%s\",\"mdns_host\":\"%s\",\"client_connected\":%s,\"client_ip\":\"%s\","
              "\"prov_active\":%s,\"prov_testing\":%s,\"prov_last_ok\":%s,"
              "\"prov_ap_ssid\":\"%s\",\"prov_ap_ip\":\"%s\",\"prov_ap_clients\":%u,"
              "\"prov_status_msg\":\"%s\","
              "\"usb_attached\":%s,\"usb_vid\":\"%04x\",\"usb_pid\":\"%04x\","
              "\"usb_product\":\"%s\",\"tx_packets\":%lu,\"rx_packets\":%lu}",
+             BOARD_NAME,
              app_mode_name(st.mode), app_mode_cli_name(st.mode), ssid_esc,
              (unsigned)st.wifi_priority, (int)st.wifi_rssi,
              wifi_mgr_is_connected() ? "true" : "false",

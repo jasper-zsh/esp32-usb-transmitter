@@ -665,7 +665,9 @@ static void wifi_mgr_task(void *arg)
             if ((ev & WIFI_EVT_PROV_TOGGLE_REQ) != 0) {
                 if (cfg.wifi_count == 0) {
                     ui_screen_toast("No WiFi saved yet", 1800);
+                    ui_screen_notify_event(UI_FEEDBACK_ACTION_REJECTED);
                 } else {
+                    ui_screen_notify_event(UI_FEEDBACK_PROV_TOGGLE);
                     ui_screen_toast("Exiting WiFi Setup", 1500);
                     exit_provisioning(false, &roam);
                     continue;
@@ -703,6 +705,7 @@ static void wifi_mgr_task(void *arg)
             s_wifi_ev,
             WIFI_EVT_PROV_TOGGLE_REQ | WIFI_EVT_PROV_SCAN_REQ | WIFI_EVT_PROV_CONNECT_REQ);
         if ((pre_ev & WIFI_EVT_PROV_TOGGLE_REQ) != 0) {
+            ui_screen_notify_event(UI_FEEDBACK_PROV_TOGGLE);
             enter_provisioning(false, aps);
             continue;
         }

@@ -668,6 +668,16 @@ static void set_toast_mutator(app_status_t *st, void *ctx)
     st->toast_until_ms = tc->until_ms;
 }
 
+void ui_screen_notify_button_hold(bool pending)
+{
+    (void)pending;
+}
+
+void ui_screen_notify_event(ui_feedback_event_t ev)
+{
+    (void)ev;
+}
+
 void ui_screen_toast(const char *msg, uint32_t duration_ms)
 {
     if (msg == NULL) {

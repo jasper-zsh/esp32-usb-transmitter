@@ -13,6 +13,7 @@
 #include "app_config.h"
 #include "app_types.h"
 #include "ble_hid.h"
+#include "board.h"
 #include "button_mgr.h"
 #include "config_server.h"
 #include "mdns_service.h"
@@ -340,10 +341,17 @@ static void on_button_event(button_event_t ev, void *ctx)
     if (ev == BUTTON_EVENT_SHORT_PRESS) {
         app_mode_t next = (app_mode_t)((s_cur_mode + 1) % APP_MODE_COUNT);
         request_mode_switch(next);
+    } else if (ev == BUTTON_EVENT_HOLD_PENDING) {
+        ui_screen_notify_button_hold(true);
+    } else if (ev == BUTTON_EVENT_HOLD_CANCELED) {
+        ui_screen_notify_button_hold(false);
     } else if (ev == BUTTON_EVENT_LONG_PRESS) {
+        ui_screen_notify_button_hold(false);
         if (s_cur_mode == APP_MODE_BLE_HID) {
+            ui_screen_notify_event(UI_FEEDBACK_BLE_CLEAR_BONDS);
             request_ble_clear_bonds();
         } else {
+            /* Provisioning feedback is emitted by wifi_mgr on actual transition or refusal */
             request_wifi_prov_toggle();
         }
     }
@@ -420,11 +428,13 @@ static void apply_mode_switch(app_mode_t target)
         (void)usb_host_mgr_set_backend(USB_BACKEND_USBIP);
         ESP_ERROR_CHECK_WITHOUT_ABORT(usbip_server_start());
         mdns_service_sync_status();
+        ui_screen_notify_event(UI_FEEDBACK_MODE_HOT_SWITCH);
         ui_screen_toast("Mode: WiFi USB/IP", 1800);
     } else if (target == APP_MODE_WIFI_HID) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(wifi_hid_bridge_start());
         (void)usb_host_mgr_set_backend(USB_BACKEND_HID);
         mdns_service_sync_status();
+        ui_screen_notify_event(UI_FEEDBACK_MODE_HOT_SWITCH);
         ui_screen_toast("Mode: WiFi HID", 1800);
     }
 }
@@ -466,7 +476,8 @@ void app_main(void)
         }
     }
 
-    ESP_LOGI(TAG, "Booting ESP32-S3-GEEK Multi-Mode USB Transmitter (rst=%s prev_stg=%lu int=%uKB psram=%uKB)",
+    ESP_LOGI(TAG, "Booting %s Multi-Mode USB Transmitter (rst=%s prev_stg=%lu int=%uKB psram=%uKB)",
+             BOARD_NAME,
              reset_reason_short(rst), (unsigned long)prev_stage,
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024U),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));

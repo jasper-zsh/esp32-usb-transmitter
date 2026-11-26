@@ -1,4 +1,5 @@
 #include "ble_hid.h"
+#include "board.h"
 #include "ui_screen.h"
 
 #include <stdio.h>
@@ -52,7 +53,7 @@ static const uint8_t s_ref_kbd_out[2]      = { BLE_HID_RPT_ID_KEYBOARD,        0
 /* Static HID / DIS / BAS values */
 static const uint8_t s_hid_info[4]  = { 0x11, 0x01, 0x00, 0x03 }; /* HID 1.11, RemoteWake | NormallyConnectable */
 static const uint8_t s_pnp_id[7]    = { 0x02, 0xC0, 0x27, 0x59, 0x08, 0x50, 0x01 }; /* USB VID 27C0 PID 0859 v0150 */
-static const char   *s_manuf_name   = "ESP32-S3-GEEK";
+static const char   *s_manuf_name   = BOARD_NAME;
 
 static uint8_t s_protocol_mode = 0x01; /* Report Protocol Mode */
 static uint8_t s_battery_level = 100;

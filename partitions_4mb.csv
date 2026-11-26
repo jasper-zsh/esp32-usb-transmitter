@@ -1,0 +1,5 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# Pure on-chip NVS storage (64 KB) + 3.875 MB factory app for 4 MB Flash boards (e.g. ESP32-S3-Zero)
+nvs,      data, nvs,     0x9000,  0x10000,
+phy_init, data, phy,     0x19000, 0x1000,
+factory,  app,  factory, 0x20000, 0x3E0000,

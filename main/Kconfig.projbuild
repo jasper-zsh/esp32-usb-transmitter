@@ -1,0 +1,45 @@
+menu "ESP32 USB Transmitter Board Configuration"
+
+    choice USBTX_BOARD
+        prompt "Target development board"
+        default USBTX_BOARD_GEEK
+        help
+            Select the target ESP32-S3 hardware platform.
+            - Waveshare ESP32-S3-GEEK: 16MB Quad Flash, 2MB Quad PSRAM, 1.14" ST7789P3 LCD.
+            - Waveshare ESP32-S3-Zero: 4MB Quad Flash, 2MB Quad PSRAM, onboard WS2812B RGB LED on GPIO21.
+
+        config USBTX_BOARD_GEEK
+            bool "Waveshare ESP32-S3-GEEK (1.14\" LCD, 16MB Flash)"
+
+        config USBTX_BOARD_ZERO
+            bool "Waveshare ESP32-S3-Zero (WS2812B RGB LED, 4MB Flash)"
+    endchoice
+
+    menu "ESP32-S3-Zero RGB Status LED"
+        depends on USBTX_BOARD_ZERO
+
+        choice USBTX_ZERO_LED_COLOR_ORDER
+            prompt "Onboard WS2812B color byte order"
+            default USBTX_ZERO_LED_ORDER_RGB
+            help
+                Waveshare ESP32-S3-Zero ships with XL-0807RGBC-WS2812B wired in RGB order
+                per official arduino-esp32 variant definition. Switch to GRB if your
+                board batch swaps red and green.
+
+            config USBTX_ZERO_LED_ORDER_RGB
+                bool "RGB (Waveshare ESP32-S3-Zero default)"
+
+            config USBTX_ZERO_LED_ORDER_GRB
+                bool "GRB (standard WS2812B)"
+        endchoice
+
+        config USBTX_ZERO_LED_MAX_BRIGHTNESS
+            int "Maximum RGB LED channel brightness (10..255)"
+            range 10 255
+            default 50
+            help
+                Caps peak per-channel PWM value (~20% at 50/255) so the bare 0807 LED
+                stays clearly readable without being blinding.
+    endmenu
+
+endmenu
