@@ -490,14 +490,14 @@ static void test_zero_rgb_led_status_logic(void)
     st.usb_attached = true;
     assert(rgb_is_off(led_status_eval(&st, &fb, 1000, 0)));
 
-    /* Steady live Wi-Fi USB/IP (Cyan) + USB attached: calm 70% glow, capped <= max_b */
+    /* Steady live Wi-Fi USB/IP (Vivid Purple: R+B, G=0) + USB attached: calm glow, capped <= max_b */
     led_rgb_t c_idle = led_status_eval(&st, &fb, 1000, max_b);
-    assert(c_idle.r == 0 && c_idle.g > 0 && c_idle.b > c_idle.g && c_idle.b <= max_b);
+    assert(c_idle.r > 0 && c_idle.g == 0 && c_idle.b > 0 && c_idle.b <= max_b);
 
     /* TX activity shimmer boosts brightness transiently within 160ms window */
     fb.last_tx_activity_ms = 1000;
     led_rgb_t c_tx_hi = led_status_eval(&st, &fb, 1000, max_b); /* (1000/62)=16 -> even -> high */
-    assert(c_tx_hi.r > 0 && c_tx_hi.b >= c_idle.b && c_tx_hi.b <= max_b);
+    assert(c_tx_hi.r > c_idle.r && c_tx_hi.g > 0 && c_tx_hi.b > c_idle.b && c_tx_hi.b <= max_b);
     led_rgb_t c_tx_after = led_status_eval(&st, &fb, 1200, max_b); /* expired */
     assert(c_tx_after.r == c_idle.r && c_tx_after.g == c_idle.g && c_tx_after.b == c_idle.b);
     fb.last_tx_activity_ms = 0;
@@ -511,22 +511,22 @@ static void test_zero_rgb_led_status_logic(void)
 
     /* Wi-Fi connected, host NOT attached -> breathing with USB vs single pulse without USB */
     st.bridge_client_connected = false;
-    st.mode = APP_MODE_WIFI_HID; /* Emerald green */
+    st.mode = APP_MODE_WIFI_HID; /* Pure Green: R=0, G>0, B=0 */
     st.usb_attached = true;
     led_rgb_t br_lo = led_status_eval(&st, &fb, 0, max_b);
     led_rgb_t br_hi = led_status_eval(&st, &fb, 1000, max_b);
-    assert(br_lo.r == 0 && br_lo.g > 0 && br_hi.g > br_lo.g && br_hi.g <= max_b);
+    assert(br_lo.r == 0 && br_lo.b == 0 && br_lo.g > 0 && br_hi.r == 0 && br_hi.b == 0 && br_hi.g > br_lo.g && br_hi.g <= max_b);
 
     st.usb_attached = false;
     assert(!rgb_is_off(led_status_eval(&st, &fb, 80, max_b)));
     assert(rgb_is_off(led_status_eval(&st, &fb, 500, max_b)));
 
-    /* SoftAP Provisioning overrides Wi-Fi mode color with Amber */
+    /* SoftAP Provisioning overrides Wi-Fi mode color with Warm Orange (R >> G > 0, B=0) */
     st.wifi_state = NET_STATE_PROVISIONING;
     st.prov_ap_clients = 0;
     st.prov_testing = false;
     led_rgb_t prov_idle = led_status_eval(&st, &fb, 1000, max_b);
-    assert(prov_idle.r > prov_idle.g && prov_idle.g > 0 && prov_idle.b == 0);
+    assert(prov_idle.r > (uint8_t)(prov_idle.g * 3U) && prov_idle.g > 0 && prov_idle.b == 0);
     st.prov_ap_clients = 1;
     led_rgb_t prov_cli = led_status_eval(&st, &fb, 0, max_b);
     assert(prov_cli.r == max_b && prov_cli.b == 0);
@@ -534,12 +534,12 @@ static void test_zero_rgb_led_status_logic(void)
     assert(!rgb_is_off(led_status_eval(&st, &fb, 50, max_b)));
     assert(rgb_is_off(led_status_eval(&st, &fb, 200, max_b)));
 
-    /* BLE HID mode (Indigo) */
+    /* BLE HID mode (Pure Blue: R=0, G=0, B>0) */
     memset(&st, 0, sizeof(st));
     st.mode = APP_MODE_BLE_HID;
     st.ble_state = BLE_STATE_CONNECTED;
     led_rgb_t ble_conn = led_status_eval(&st, &fb, 50, max_b);
-    assert(ble_conn.b > ble_conn.r && ble_conn.r > 0);
+    assert(ble_conn.r == 0 && ble_conn.g == 0 && ble_conn.b == max_b);
     assert(rgb_is_off(led_status_eval(&st, &fb, 250, max_b)));
 
     st.ble_state = BLE_STATE_SUBSCRIBED;
@@ -554,18 +554,19 @@ static void test_zero_rgb_led_status_logic(void)
     fb.usb_flash_start_ms = 5000;
     fb.usb_flash_until_ms = 5000 + LED_USB_ATTACH_FLASH_MS;
     led_rgb_t u_att = led_status_eval(&st, &fb, 5020, max_b);
-    assert(u_att.r == max_b && u_att.g == max_b && u_att.b == max_b); /* white */
+    assert(u_att.r == max_b && u_att.g > 0 && u_att.b > 0); /* calibrated neutral white */
     assert(rgb_is_off(led_status_eval(&st, &fb, 5120, max_b)));
 
     fb.btn_hold_pending = true;
-    led_rgb_t hold_c = led_status_eval(&st, &fb, 5120, max_b); /* overrides USB flash gap */
-    assert(hold_c.r > 0 && hold_c.g > 0 && hold_c.b > 0);
+    led_rgb_t hold_c = led_status_eval(&st, &fb, 5100, max_b); /* white ON at 5100%240=60 < 120 */
+    assert(hold_c.r == max_b && hold_c.g > 0 && hold_c.b > 0);
+    assert(rgb_is_off(led_status_eval(&st, &fb, 5200, max_b))); /* OFF at 5200%240=160 >= 120 */
 
     fb.confirm_kind = LED_CONFIRM_BLE_CLEAR;
     fb.confirm_start_ms = 5100;
     fb.confirm_until_ms = 5100 + LED_CONFIRM_LONG_PRESS_MS;
-    led_rgb_t conf_c = led_status_eval(&st, &fb, 5120, max_b); /* magenta overrides hold */
-    assert(conf_c.r > conf_c.g && conf_c.b > conf_c.g);
+    led_rgb_t conf_c = led_status_eval(&st, &fb, 5120, max_b); /* ice cyan overrides hold */
+    assert(conf_c.r == 0 && conf_c.g > 0 && conf_c.b == max_b);
 
     /* Action rejected cue: 2 crisp red flashes */
     fb.confirm_kind = LED_CONFIRM_REJECTED;
@@ -580,8 +581,8 @@ static void test_zero_rgb_led_status_logic(void)
 
     fb.switching_active = true;
     fb.switching_target = APP_MODE_WIFI_USBIP;
-    led_rgb_t sw_c = led_status_eval(&st, &fb, 6020, max_b); /* cyan overrides confirm */
-    assert(sw_c.r == 0 && sw_c.g > 0 && sw_c.b == max_b);
+    led_rgb_t sw_c = led_status_eval(&st, &fb, 6020, max_b); /* purple overrides confirm */
+    assert(sw_c.r > 0 && sw_c.g == 0 && sw_c.b == max_b);
 
     /* Fatal boot error: exact ITU Morse SOS (... --- ...), unit=120ms, period=4080ms */
     fb.boot_error = true;

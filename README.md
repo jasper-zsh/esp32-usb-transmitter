@@ -27,7 +27,7 @@
 优先级数字越小越高（`1` = 最高，如车载 AP；`2` = 手机热点；`3` = 桌面 Wi-Fi，最多 8 条），支持以下方式写入片上 NVS：
 
 1. **SoftAP Captive Portal 无线配网（推荐，无需串口）**：
-   - **首次/空 NVS**：切换到 `WIFI USB/IP` 或 `WIFI HID` 时**自动开启**无密码配网热点 `USBTX-Setup-XXXX`（GEEK 由 LCD 展示热点名与 `http://192.168.4.1`；Zero 由板载 RGB LED **琥珀黄慢呼吸**指示配网状态，手机直连该热点即可弹出 `http://192.168.4.1`）。
+   - **首次/空 NVS**：切换到 `WIFI USB/IP` 或 `WIFI HID` 时**自动开启**无密码配网热点 `USBTX-Setup-XXXX`（GEEK 由 LCD 展示热点名与 `http://192.168.4.1`；Zero 由板载 RGB LED **暖橙慢呼吸**指示配网状态，手机直连该热点即可弹出 `http://192.168.4.1`）。
    - **已有配置随时修改**：Wi-Fi 模式下无论已连网或未连网，**长按 `BOOT` 3 秒**即可手动开启/退出配网热点（手动开启后 5 分钟无客户端连入自动关闭回纯 STA）。
    - 手机/电脑连上热点后通过 **DHCP Option 114 + DNS 泛解析 + HTTP 302** 自动弹出配网页（或访问 `http://192.168.4.1/`），支持点选周边扫描到的 SSID、连续 `Save Only` 添加多条优先级 AP、以及 `Save & Connect` / `Connect & Finish`（`APSTA` 下试连验证：成功展示新 IP 3 秒后自动关热点切回纯 STA，失败保持热点并报具体错误原因）。
 2. **局域网 Web / HTTP 配置页（Wi-Fi 连网后监听 `http://esp32-usbtx-<xxxx>.local/` 或 `http://<ESP32-IP>/`）**：浏览器或 `curl` 直接增删多 SSID 优先级、触发扫描与切换模式（接口绝不回传明文密码）。

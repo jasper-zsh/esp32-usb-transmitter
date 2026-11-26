@@ -46,7 +46,7 @@ typedef struct {
     int64_t last_tx_activity_ms;
 } led_feedback_state_t;
 
-#define LED_CONFIRM_HOT_SWITCH_MS   320LL
+#define LED_CONFIRM_HOT_SWITCH_MS   480LL
 #define LED_CONFIRM_LONG_PRESS_MS   480LL
 #define LED_CONFIRM_REJECT_MS       320LL
 #define LED_USB_ATTACH_FLASH_MS     360LL

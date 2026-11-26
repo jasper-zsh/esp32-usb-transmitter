@@ -2,16 +2,23 @@
 
 #include <stddef.h>
 
-static const led_rgb_t COLOR_OFF     = {   0,   0,   0 };
-static const led_rgb_t COLOR_CYAN    = {   0, 210, 255 }; /* WIFI USB/IP */
-static const led_rgb_t COLOR_GREEN   = {   0, 255, 110 }; /* WIFI HID */
-static const led_rgb_t COLOR_INDIGO  = {  70,  90, 255 }; /* BLE HID */
-static const led_rgb_t COLOR_AMBER   = { 255, 140,   0 }; /* SoftAP Provisioning */
-static const led_rgb_t COLOR_RED     = { 255,   0,   0 }; /* Error / No Profiles */
-static const led_rgb_t COLOR_WHITE   = { 255, 255, 255 }; /* USB Attach */
-static const led_rgb_t COLOR_HOLD    = { 255, 240, 210 }; /* Hold Pending */
-static const led_rgb_t COLOR_DETACH  = { 255,  55,  20 }; /* USB Detach */
-static const led_rgb_t COLOR_MAGENTA = { 232,  60, 255 }; /* BLE Clear Bonds */
+/*
+ * High-separation palette calibrated for bare WS2812B-0807 (no diffuser, bright green die):
+ *   - WIFI USB/IP : Vivid Purple (R+B, G=0)
+ *   - WIFI HID    : Pure Green   (G only, R=0 B=0)
+ *   - BLE HID     : Pure Blue    (B only, R=0 G=0)
+ *   - SoftAP Prov : Warm Orange  (R + low G ~5:1, B=0)
+ *   - Boot Error  : Pure Red     (R only, G=0 B=0)
+ */
+static const led_rgb_t COLOR_OFF        = {   0,   0,   0 };
+static const led_rgb_t COLOR_PURPLE     = { 230,   0, 255 }; /* WIFI USB/IP */
+static const led_rgb_t COLOR_GREEN      = {   0, 220,   0 }; /* WIFI HID */
+static const led_rgb_t COLOR_BLUE       = {   0,   0, 255 }; /* BLE HID */
+static const led_rgb_t COLOR_ORANGE     = { 255,  50,   0 }; /* SoftAP Provisioning */
+static const led_rgb_t COLOR_RED        = { 255,   0,   0 }; /* Error / No Profiles / Rejected */
+static const led_rgb_t COLOR_WHITE      = { 255, 200, 230 }; /* Neutral white (G attenuated) */
+static const led_rgb_t COLOR_DETACH     = { 255,  20,   0 }; /* USB Detach */
+static const led_rgb_t COLOR_CYAN_CLEAR = {   0, 200, 255 }; /* BLE Clear Bonds */
 
 static int64_t positive_mod(int64_t val, int64_t mod)
 {
@@ -43,16 +50,16 @@ static led_rgb_t scale_rgb(led_rgb_t c, uint8_t level_255, uint8_t max_brightnes
     return out;
 }
 
-/* Smooth quadratic breathing curve in [38..255] over period_ms */
+/* Smooth quadratic breathing curve in [16..255] over period_ms */
 static uint8_t breath_level(int64_t now_ms, int64_t period_ms)
 {
     const int64_t half = period_ms / 2;
     const int64_t pos = positive_mod(now_ms, period_ms);
     const int64_t tri = (pos < half) ? pos : (period_ms - pos); /* 0..half */
-    /* Quadratic ease-in-out approximation: (tri^2 / half^2) mapped to 38..255 */
+    /* Quadratic ease-in-out approximation: (tri^2 / half^2) mapped to 16..255 */
     const uint32_t norm = (uint32_t)((tri * 1000LL) / half);    /* 0..1000 */
     const uint32_t quad = (norm * norm) / 1000U;                /* 0..1000 */
-    return (uint8_t)(38U + ((217U * quad + 500U) / 1000U));
+    return (uint8_t)(16U + ((239U * quad + 500U) / 1000U));
 }
 
 static bool square_blink_on(int64_t now_ms, int64_t period_ms, int64_t on_ms)
@@ -102,24 +109,24 @@ static led_rgb_t eval_live_with_activity(led_rgb_t base,
                            (now_ms >= fb->last_tx_activity_ms) &&
                            ((now_ms - fb->last_tx_activity_ms) < LED_TX_ACTIVITY_WINDOW_MS);
     if (active_tx && (((now_ms / 62LL) & 1LL) == 0LL)) {
-        /* Subtle ~8Hz NIC activity brighten (blend 25% toward white at 100% level) */
+        /* Distinct ~8Hz NIC activity brighten (blend 35% toward white at 100% level) */
         led_rgb_t hi = {
-            .r = (uint8_t)(((uint32_t)base.r * 3U + 255U) / 4U),
-            .g = (uint8_t)(((uint32_t)base.g * 3U + 255U) / 4U),
-            .b = (uint8_t)(((uint32_t)base.b * 3U + 255U) / 4U),
+            .r = (uint8_t)(((uint32_t)base.r * 13U + 255U * 7U) / 20U),
+            .g = (uint8_t)(((uint32_t)base.g * 13U + 200U * 7U) / 20U),
+            .b = (uint8_t)(((uint32_t)base.b * 13U + 230U * 7U) / 20U),
         };
         return scale_rgb(hi, 255, max_brightness);
     }
-    /* Calm 70% steady glow when live and idle */
-    return scale_rgb(base, 178, max_brightness);
+    /* Calm 55% steady glow when live and idle so TX shimmer stands out clearly */
+    return scale_rgb(base, 140, max_brightness);
 }
 
 led_rgb_t led_status_mode_color(app_mode_t mode)
 {
     switch (mode) {
-    case APP_MODE_WIFI_USBIP: return COLOR_CYAN;
+    case APP_MODE_WIFI_USBIP: return COLOR_PURPLE;
     case APP_MODE_WIFI_HID:   return COLOR_GREEN;
-    case APP_MODE_BLE_HID:    return COLOR_INDIGO;
+    case APP_MODE_BLE_HID:    return COLOR_BLUE;
     default:                  return COLOR_RED;
     }
 }
@@ -154,9 +161,9 @@ led_rgb_t led_status_eval(const app_status_t *st,
         if (fb->confirm_kind == LED_CONFIRM_MODE_HOT) {
             col = led_status_mode_color(fb->confirm_mode);
         } else if (fb->confirm_kind == LED_CONFIRM_PROV_TOGGLE) {
-            col = COLOR_AMBER;
+            col = COLOR_ORANGE;
         } else if (fb->confirm_kind == LED_CONFIRM_BLE_CLEAR) {
-            col = COLOR_MAGENTA;
+            col = COLOR_CYAN_CLEAR;
         } else if (fb->confirm_kind == LED_CONFIRM_REJECTED) {
             col = COLOR_RED;
         }
@@ -165,8 +172,9 @@ led_rgb_t led_status_eval(const app_status_t *st,
 
     /* Priority 4: BOOT button held past 1.2s, approaching 3.0s long press */
     if (fb != NULL && fb->btn_hold_pending) {
-        const bool hi = square_blink_on(now_ms, 240LL, 120LL);
-        return scale_rgb(COLOR_HOLD, hi ? 255 : 40, max_brightness);
+        return square_blink_on(now_ms, 240LL, 120LL)
+                   ? scale_rgb(COLOR_WHITE, 255, max_brightness)
+                   : COLOR_OFF;
     }
 
     /* Priority 5: USB attach / detach transient flash */
@@ -192,13 +200,13 @@ led_rgb_t led_status_eval(const app_status_t *st,
     if (app_mode_is_wifi(st->mode) && st->wifi_state == NET_STATE_PROVISIONING) {
         if (st->prov_testing) {
             return square_blink_on(now_ms, 300LL, 150LL)
-                       ? scale_rgb(COLOR_AMBER, 255, max_brightness)
+                       ? scale_rgb(COLOR_ORANGE, 255, max_brightness)
                        : COLOR_OFF;
         }
         if (st->prov_ap_clients > 0 || st->prov_last_ok) {
-            return scale_rgb(COLOR_AMBER, 255, max_brightness);
+            return scale_rgb(COLOR_ORANGE, 255, max_brightness);
         }
-        return scale_rgb(COLOR_AMBER, breath_level(now_ms, 2000LL), max_brightness);
+        return scale_rgb(COLOR_ORANGE, breath_level(now_ms, 2000LL), max_brightness);
     }
 
     const led_rgb_t mode_col = led_status_mode_color(st->mode);
