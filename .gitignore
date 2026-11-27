@@ -9,8 +9,10 @@ dependencies.lock
 # Local Wi-Fi credentials (never commit!)
 main/wifi_secrets.h
 
-# Host test build artifacts
+# Host test & Go All-in-One build artifacts (never commit embedded driver exes!)
 tests/host/build/
+host/dist/
+host/internal/driver/assets/
 
 # Python / tools
 __pycache__/

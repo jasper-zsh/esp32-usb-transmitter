@@ -1,6 +1,6 @@
 # esp32-usb-transmitter
 
-多模式无线 USB 透传固件与通用 Linux 宿主机套件，支持两款 Waveshare ESP32-S3 开发板：
+多模式无线 USB 透传固件与跨平台 All-in-One 宿主机套件（Go 单文件，支持 Windows 与 Linux），适配两款 Waveshare ESP32-S3 开发板：
 
 - **Waveshare ESP32-S3-GEEK**（默认）：ESP32-S3R2 + 16 MB Quad Flash + 2 MB Quad PSRAM + 1.14" 240×135 ST7789P3 LCD
 - **Waveshare ESP32-S3-Zero**（裸板）：ESP32-S3FH4R2 + 4 MB Quad Flash + 2 MB Quad PSRAM + 板载 `GPIO21` WS2812B RGB 状态指示灯
@@ -9,11 +9,11 @@
 
 ## 支持模式（单键 `BOOT / GPIO0` 循环切换，掉电记忆）
 
-| 模式 | 无线栈 | 能力与适用场景 | Linux 宿主机接入 |
+| 模式 | 无线栈 | 能力与适用场景 | 宿主机接入 |
 |---|---|---|---|
-| **`WIFI USB/IP`** | Wi-Fi STA（多 SSID 优先级） | 标准 Linux **USB/IP v1.1.1 服务端（TCP 3240）**，透传任意 Full-Speed (12M) / Low-Speed (1.5M) USB 设备（触控/键鼠/串口/CAN/U 盘等），经 mDNS `_usbip._tcp` 自动发现 | 内核 `vhci-hcd` + [`host/linux/usbip_auto_attach.py`](host/linux/usbip_auto_attach.py) |
-| **`WIFI HID`** | Wi-Fi STA（多 SSID 优先级） | 通用 USB HID 透传（TCP 5555，原样转发任意长度 Report Descriptor 与双向 Feature/Output 报文），经 mDNS `_uhid._tcp` 自动发现 | [`host/linux/uhid_bridge.py`](host/linux/uhid_bridge.py) → `/dev/uhid` |
-| **`BLE HID`** | 原生 NimBLE HOGP（Wi-Fi 关闭） | 直接模拟标准蓝牙多点触控屏（5 槽位 Hybrid 兼容 10 指，匹配 `27c0:0859` 坐标空间）+ 键鼠 | **零守护进程**（BlueZ HOG → `/dev/uhid` → `hid-multitouch`） |
+| **`WIFI USB/IP`** | Wi-Fi STA（多 SSID 优先级） | 标准 **USB/IP v1.1.1 服务端（TCP 3240）**，透传任意 Full-Speed (12M) / Low-Speed (1.5M) USB 设备（方向盘/力反馈/触控/键鼠/串口/CAN/U 盘等），经 mDNS `_usbip._tcp` 自动发现 | **Windows**：单文件 `esp32-usbtx-host.exe`（内嵌 WHLK 签名 `usbip-win2` 驱动 + 原生 Windows Service）<br>**Linux**：内核 `vhci-hcd` + `esp32-usbtx-host` |
+| **`WIFI HID`** | Wi-Fi STA（多 SSID 优先级） | 通用 USB HID 透传（TCP 5555，原样转发任意长度 Report Descriptor 与双向 Feature/Output 报文），经 mDNS `_uhid._tcp` 自动发现 | **Linux**：`esp32-usbtx-host uhid` → `/dev/uhid`（Windows 统一走 `WIFI USB/IP`） |
+| **`BLE HID`** | 原生 NimBLE HOGP（Wi-Fi 关闭） | 直接模拟标准蓝牙多点触控屏（5 槽位 Hybrid 兼容 10 指，匹配 `27c0:0859` 坐标空间）+ 键鼠 | **Windows / Linux / macOS 零守护进程**（系统原生蓝牙 HOGP 直连配对） |
 
 ### 按键交互（`BOOT / GPIO0`：GEEK 为侧边 `Key1`，Zero 为板载 `K2`）
 - **短按松手**：循环切换 `WIFI USB/IP → WIFI HID → BLE HID`（Wi-Fi 两模式间热切换不断网；跨 Wi-Fi ↔ BLE 写入 NVS 后 ~0.8 s 干净软重启，单射频无共存抖动）。
@@ -53,8 +53,10 @@ Wi-Fi 模式连网后，固件通过 `espressif/mdns` 发布标准局域网主�
 验证局域网发现（任意同网段主机）：
 
 ```bash
-# 内置纯 Python 零依赖发现工具（Linux / macOS 通用）
-python3 host/linux/mdns_discover.py
+# 内置跨平台 All-in-One 工具（Windows / Linux / macOS 通用）
+./host/dist/esp32-usbtx-host-linux-amd64 discover
+# 或在 Windows 上：
+esp32-usbtx-host.exe discover
 
 # Linux（若已装 avahi-utils）
 avahi-browse -rt _usbip._tcp _uhid._tcp _http._tcp
@@ -95,19 +97,64 @@ cc -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -Imain \
     tests/host/test_firmware_logic.c main/touch_hid_codec.c main/usbip_proto.c main/wifi_priority.c main/dns_portal.c main/mdns_service.c main/led_status_logic.c \
     -o tests/host/build/test_firmware_logic && ./tests/host/build/test_firmware_logic
 
-# Linux 宿主机守护进程单测（mDNS/DNS-SD 编解码与回环发现 + /dev/uhid UAPI + TCP 回环）
-python3 tests/host/test_linux_daemons.py
+# Go 跨平台宿主机单测（mDNS/DNS-SD 编解码与回环发现 + Linux/Windows USB/IP 状态机 + UHID UAPI & TCP 回环 + 驱动元信息校验）
+(cd host && go test -race -v ./...)
 ```
 
-## Linux 宿主机部署文件
+## 跨平台 All-in-One 宿主机套件（`host/`，Go 单文件）
 
-位于 [`host/linux/`](host/linux/)（仅依赖 Python 3 标准库，无第三方包，不强依赖 `avahi-daemon`）：
+位于 [`host/`](host/)，单一 Go 工程统一构建 **Windows** 与 **Linux** 无依赖单文件二进制（`CGO_ENABLED=0`）：
 
-- [`host/linux/check_linux_prereqs.sh`](host/linux/check_linux_prereqs.sh)：部署前检查 `/dev/uhid`、`vhci-hcd`、`usbip` CLI、`hid-multitouch` 与 mDNS 环境
-- [`host/linux/mdns_discover.py`](host/linux/mdns_discover.py)：纯 Python 3 标准库 RFC 6762/6763 mDNS / DNS-SD 自动发现模块与命令行浏览工具
-- [`host/linux/uhid_bridge.py`](host/linux/uhid_bridge.py)：`WIFI HID` 模式 mDNS 自动发现（`_uhid._tcp.local.`）+ TCP 5555 → `/dev/uhid` 桥接（断链自动销毁防卡死长按）
-- [`host/linux/usbip_auto_attach.py`](host/linux/usbip_auto_attach.py)：`WIFI USB/IP` 模式 mDNS 自动发现（`_usbip._tcp.local.`）+ 自动 `usbip attach/detach`（响应 USB 插拔与 mDNS Goodbye）
-- [`host/linux/systemd/`](host/linux/systemd/)：对应的 systemd 服务单元模板
+### 构建全平台二进制（含 Windows WHLK 签名驱动内嵌）
+
+```bash
+# 自动下载并校验 SHA-256 的官方 WHLK 签名 usbip-win2 v0.9.8.1 安装包，
+# 产出 host/dist/ 下的 linux/{amd64,arm64} 与 windows/{amd64,arm64}-allinone.exe
+./host/scripts/build.sh
+
+# 如只需单目标或轻量无驱动版（~3 MB）：
+./host/scripts/build.sh windows/amd64
+EMBED_DRIVER=0 ./host/scripts/build.sh windows/amd64
+```
+
+### Windows 宿主机一键部署（Windows 10 1903+ x64 / Windows 11 ARM64）
+
+将单个 `esp32-usbtx-host-windows-amd64-allinone.exe`（或 `arm64`）复制到目标 Windows，**以管理员身份**执行：
+
+```powershell
+# 一键安装内嵌的 WHLK 签名 usbip-win2 驱动（免开 Test Signing）+ 放行 mDNS 防火墙 + 注册并启动原生 Windows Service
+.\esp32-usbtx-host-windows-amd64-allinone.exe install
+
+# 检查驱动、服务、网卡与局域网 mDNS 发现
+.\esp32-usbtx-host-windows-amd64-allinone.exe check
+
+# 可选参数：指定低延迟接收模式 / 过滤单台 ESP32 / 固定 IP（跨网段场景）
+.\esp32-usbtx-host-windows-amd64-allinone.exe install --receive-mode low-latency
+.\esp32-usbtx-host-windows-amd64-allinone.exe install --device-id 46ac
+.\esp32-usbtx-host-windows-amd64-allinone.exe install --host 172.16.0.152
+
+# 卸载服务（加 --purge-driver 可一并静默卸载 usbip-win2 驱动）
+.\esp32-usbtx-host-windows-amd64-allinone.exe uninstall --purge-driver
+```
+
+- **服务日志**：`C:\ProgramData\ESP32-USBTX\host.log`（自动按 5 MiB 轮转）
+- **`BLE HID` 模式**：Windows 原生蓝牙直接配对使用，无需任何守护进程
+- **`WIFI HID` 模式**：Windows 请统一使用 **`WIFI USB/IP`**，可原样透传任意 HID（触控/方向盘力反馈/键鼠）及非 HID 设备
+
+### Linux 宿主机一键部署（x86_64 / ARM64）
+
+```bash
+# 安装 /usr/local/bin/esp32-usbtx-host 并启用 systemd 单元 esp32-usbtx-host.service（同时运行 USB/IP + UHID）
+sudo ./esp32-usbtx-host-linux-amd64 install
+
+# 检查 /dev/uhid、vhci-hcd、usbip CLI 与局域网 mDNS
+./esp32-usbtx-host-linux-amd64 check
+
+# 或前台单独运行某一条链路：
+./esp32-usbtx-host-linux-amd64 discover
+sudo ./esp32-usbtx-host-linux-amd64 usbip
+sudo ./esp32-usbtx-host-linux-amd64 uhid
+```
 
 ## 硬件参考文档
 
