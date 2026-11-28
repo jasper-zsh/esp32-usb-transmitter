@@ -19,6 +19,9 @@ bool usbip_server_has_client(void);
 /** Notify USB/IP server when the physical USB device attaches or detaches. */
 void usbip_server_on_usb_event(bool attached);
 
+/** Notify USB/IP server when Wi-Fi STA drops so any active TCP session closes promptly. */
+void usbip_server_on_wifi_disconnected(void);
+
 #ifdef __cplusplus
 }
 #endif

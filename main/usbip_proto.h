@@ -143,6 +143,20 @@ void usbip_pack_ret_unlink(uint8_t out[USBIP_URB_HEADER_SIZE],
                            uint32_t direction, uint32_t ep,
                            int32_t status);
 
+/**
+ * Inspect an 8-byte USB SETUP packet to check whether it is Standard
+ * CLEAR_FEATURE(ENDPOINT_HALT) targeting a non-EP0 endpoint.
+ * If true and out_ep_addr != NULL, writes the target endpoint address (wIndex & 0xFF).
+ */
+bool usbip_setup_is_clear_endpoint_halt(const uint8_t setup[8], uint8_t *out_ep_addr);
+
+/**
+ * Decide whether a non-EP0 Linux errno status reported by DWC2 HCD requires clearing
+ * the host-side halted pipe without resetting device data toggle (transient bus errors,
+ * NOT STALL/-EPIPE and NOT ENODEV/-ENODEV and NOT CANCELED/-ECONNRESET).
+ */
+bool usbip_status_needs_pipe_clear(int32_t usbip_errno);
+
 #ifdef __cplusplus
 }
 #endif

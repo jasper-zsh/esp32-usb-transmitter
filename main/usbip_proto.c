@@ -172,3 +172,46 @@ void usbip_pack_ret_unlink(uint8_t out[USBIP_URB_HEADER_SIZE],
     put_be32(&out[16], ep);
     put_be32(&out[20], (uint32_t)status);
 }
+
+bool usbip_setup_is_clear_endpoint_halt(const uint8_t setup[8], uint8_t *out_ep_addr)
+{
+    if (setup == NULL) {
+        return false;
+    }
+    /* USB 2.0 §9.4.1 CLEAR_FEATURE(ENDPOINT_HALT):
+     * bmRequestType = 0x02 (OUT | Standard | Endpoint)
+     * bRequest      = 0x01 (CLEAR_FEATURE)
+     * wValue (LE)   = 0x0000 (ENDPOINT_HALT)
+     * wIndex (LE)   = endpoint address (non-zero endpoint number)
+     * wLength (LE)  = 0x0000
+     */
+    const uint8_t bm_req_type = setup[0];
+    const uint8_t b_request = setup[1];
+    const uint16_t w_value = (uint16_t)setup[2] | ((uint16_t)setup[3] << 8);
+    const uint16_t w_index = (uint16_t)setup[4] | ((uint16_t)setup[5] << 8);
+    const uint16_t w_length = (uint16_t)setup[6] | ((uint16_t)setup[7] << 8);
+
+    if (bm_req_type != 0x02U || b_request != 0x01U || w_value != 0U || w_length != 0U) {
+        return false;
+    }
+    const uint8_t ep_addr = (uint8_t)(w_index & 0xFFU);
+    if ((ep_addr & 0x0FU) == 0U) {
+        return false;
+    }
+    if (out_ep_addr != NULL) {
+        *out_ep_addr = ep_addr;
+    }
+    return true;
+}
+
+bool usbip_status_needs_pipe_clear(int32_t usbip_errno)
+{
+    switch (usbip_errno) {
+    case USBIP_ERR_EPROTO:
+    case USBIP_ERR_EOVERFLOW:
+    case USBIP_ERR_ETIMEDOUT:
+        return true;
+    default:
+        return false;
+    }
+}

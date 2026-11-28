@@ -235,7 +235,8 @@ static esp_err_t handle_api_status(httpd_req_t *req)
              "\"prov_ap_ssid\":\"%s\",\"prov_ap_ip\":\"%s\",\"prov_ap_clients\":%u,"
              "\"prov_status_msg\":\"%s\","
              "\"usb_attached\":%s,\"usb_vid\":\"%04x\",\"usb_pid\":\"%04x\","
-             "\"usb_product\":\"%s\",\"tx_packets\":%lu,\"rx_packets\":%lu}",
+             "\"usb_product\":\"%s\",\"tx_packets\":%lu,\"rx_packets\":%lu,"
+             "\"usbip_urb_errors\":%lu,\"usbip_ep_recoveries\":%lu}",
              BOARD_NAME,
              app_mode_name(st.mode), app_mode_cli_name(st.mode), ssid_esc,
              (unsigned)st.wifi_priority, (int)st.wifi_rssi,
@@ -250,7 +251,8 @@ static esp_err_t handle_api_status(httpd_req_t *req)
              prov_msg_esc,
              st.usb_attached ? "true" : "false",
              (unsigned)st.usb_vid, (unsigned)st.usb_pid, prod_esc,
-             (unsigned long)st.tx_packets, (unsigned long)st.rx_packets);
+             (unsigned long)st.tx_packets, (unsigned long)st.rx_packets,
+             (unsigned long)st.usbip_urb_errors, (unsigned long)st.usbip_ep_recoveries);
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

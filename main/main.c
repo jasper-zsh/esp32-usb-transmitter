@@ -120,6 +120,8 @@ static void mode_ui_mutator(app_status_t *st, void *ctx)
     st->tx_packets = 0;
     st->fwd_packets = 0;
     st->rx_packets = 0;
+    st->usbip_urb_errors = 0;
+    st->usbip_ep_recoveries = 0;
     st->hid_rate_hz = 0;
     st->touch_contacts = 0;
     st->touch_reported_cnt = 0;
@@ -392,6 +394,13 @@ static void on_wifi_prov_state(bool active)
     }
 }
 
+static void on_wifi_disconnected(void)
+{
+    if (s_cur_mode == APP_MODE_WIFI_USBIP) {
+        usbip_server_on_wifi_disconnected();
+    }
+}
+
 static void apply_mode_switch(app_mode_t target)
 {
     if (target == s_cur_mode) {
@@ -514,6 +523,7 @@ void app_main(void)
     /* 4. Start ONLY the selected radio stack (Wi-Fi OR NimBLE, never both simultaneously) */
     s_rtc_stage = 5;
     if (app_mode_is_wifi(s_cur_mode)) {
+        wifi_mgr_set_disconnect_cb(on_wifi_disconnected);
         BOOT_CHECK("wifi_mgr", wifi_mgr_start(wifi_link_is_busy, on_wifi_got_ip, on_wifi_prov_state));
         if (s_cur_mode == APP_MODE_WIFI_USBIP) {
             BOOT_CHECK("usbip_srv", usbip_server_start());

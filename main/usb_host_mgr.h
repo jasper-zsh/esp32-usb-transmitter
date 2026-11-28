@@ -94,8 +94,14 @@ esp_err_t usb_host_mgr_raw_set_interface(uint8_t iface_num, uint8_t alt_setting)
 /** Look up endpoint wMaxPacketSize (and optional owning iface_num) in active config. */
 bool usb_host_mgr_raw_find_ep_mps(uint8_t ep_addr, uint16_t *out_mps, uint8_t *out_iface);
 
-/** Halt, flush, and clear an endpoint pipe (for UNLINK and CLEAR_FEATURE ENDPOINT_HALT). */
+/** Clear a halted DWC2 endpoint pipe back to ACTIVE without resetting data toggle (for transient bus errors). */
+esp_err_t usb_host_mgr_raw_endpoint_clear(uint8_t ep_addr);
+
+/** Halt, flush, and clear an endpoint pipe while preserving data toggle (for UNLINK and teardown). */
 esp_err_t usb_host_mgr_raw_endpoint_reset(uint8_t ep_addr);
+
+/** Halt, flush, reset data toggle to DATA0, and clear pipe (after device ACKs CLEAR_FEATURE ENDPOINT_HALT). */
+esp_err_t usb_host_mgr_raw_endpoint_clear_halt(uint8_t ep_addr);
 
 #ifdef __cplusplus
 }

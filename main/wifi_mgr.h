@@ -13,6 +13,7 @@ extern "C" {
 typedef bool (*wifi_busy_check_cb_t)(void);
 typedef void (*wifi_got_ip_cb_t)(const char *ip_str);
 typedef void (*wifi_prov_state_cb_t)(bool active);
+typedef void (*wifi_disconnected_cb_t)(void);
 
 /**
  * Initialize Wi-Fi STA + SoftAP provisioning manager.
@@ -25,6 +26,9 @@ typedef void (*wifi_prov_state_cb_t)(bool active);
 esp_err_t wifi_mgr_start(wifi_busy_check_cb_t busy_cb,
                          wifi_got_ip_cb_t got_ip_cb,
                          wifi_prov_state_cb_t prov_cb);
+
+/** Register optional callback fired when an established STA link disconnects. */
+void wifi_mgr_set_disconnect_cb(wifi_disconnected_cb_t cb);
 
 /** Trigger an immediate full scan and switch to the highest-priority visible SSID (STA mode). */
 void wifi_mgr_request_rescan(void);

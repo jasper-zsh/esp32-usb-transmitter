@@ -275,6 +275,31 @@ static void test_usbip_wire_protocol(void)
     assert(ret_hdr[3] == 0x04 && ret_hdr[7] == 43);
     /* -104 in two's complement BE = 0xFFFFFF98 */
     assert(ret_hdr[20] == 0xFF && ret_hdr[21] == 0xFF && ret_hdr[22] == 0xFF && ret_hdr[23] == 0x98);
+
+    /* CLEAR_FEATURE(ENDPOINT_HALT) detection for IN/OUT endpoints and negative guards */
+    uint8_t ep_addr = 0;
+    const uint8_t clr_in_81[8]  = { 0x02, 0x01, 0x00, 0x00, 0x81, 0x00, 0x00, 0x00 };
+    const uint8_t clr_out_01[8] = { 0x02, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00 };
+    const uint8_t clr_ep0[8]    = { 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    const uint8_t clr_badval[8] = { 0x02, 0x01, 0x01, 0x00, 0x81, 0x00, 0x00, 0x00 };
+    const uint8_t clr_badrec[8] = { 0x00, 0x01, 0x00, 0x00, 0x81, 0x00, 0x00, 0x00 };
+    const uint8_t clr_badlen[8] = { 0x02, 0x01, 0x00, 0x00, 0x81, 0x00, 0x01, 0x00 };
+    assert(usbip_setup_is_clear_endpoint_halt(clr_in_81, &ep_addr) && ep_addr == 0x81);
+    assert(usbip_setup_is_clear_endpoint_halt(clr_out_01, &ep_addr) && ep_addr == 0x01);
+    assert(!usbip_setup_is_clear_endpoint_halt(clr_ep0, &ep_addr));
+    assert(!usbip_setup_is_clear_endpoint_halt(clr_badval, &ep_addr));
+    assert(!usbip_setup_is_clear_endpoint_halt(clr_badrec, &ep_addr));
+    assert(!usbip_setup_is_clear_endpoint_halt(clr_badlen, &ep_addr));
+    assert(!usbip_setup_is_clear_endpoint_halt(NULL, &ep_addr));
+
+    /* DWC2 HCD pipe-clear classification (transient bus errors only, never STALL/ENODEV/CANCELED) */
+    assert(usbip_status_needs_pipe_clear(USBIP_ERR_EPROTO));
+    assert(usbip_status_needs_pipe_clear(USBIP_ERR_EOVERFLOW));
+    assert(usbip_status_needs_pipe_clear(USBIP_ERR_ETIMEDOUT));
+    assert(!usbip_status_needs_pipe_clear(0));
+    assert(!usbip_status_needs_pipe_clear(USBIP_ERR_EPIPE));
+    assert(!usbip_status_needs_pipe_clear(USBIP_ERR_ECONNRESET));
+    assert(!usbip_status_needs_pipe_clear(USBIP_ERR_ENODEV));
     printf("  PASS\n");
 }
 

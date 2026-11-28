@@ -45,6 +45,7 @@ static esp_netif_t *s_ap_netif = NULL;
 static wifi_busy_check_cb_t s_busy_cb = NULL;
 static wifi_got_ip_cb_t s_got_ip_cb = NULL;
 static wifi_prov_state_cb_t s_prov_cb = NULL;
+static wifi_disconnected_cb_t s_disc_cb = NULL;
 
 static volatile bool s_connected = false;
 static volatile bool s_force_rescan = false;
@@ -179,6 +180,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     if (base == WIFI_EVENT) {
         if (id == WIFI_EVENT_STA_DISCONNECTED) {
             const wifi_event_sta_disconnected_t *ev = (const wifi_event_sta_disconnected_t *)data;
+            const bool was_connected = s_connected;
             s_last_disc_reason = ev->reason;
             ESP_LOGW(TAG, "Wi-Fi STA disconnected (reason=%u)", (unsigned)ev->reason);
             s_connected = false;
@@ -187,6 +189,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
             xEventGroupSetBits(s_wifi_ev, WIFI_EVT_DISCONNECTED);
             if (!s_prov_active) {
                 publish_wifi_ui(NET_STATE_SCANNING, s_active_ssid, 0, s_active_priority, "");
+            }
+            if (was_connected && s_disc_cb != NULL) {
+                s_disc_cb();
             }
         } else if (id == WIFI_EVENT_AP_STACONNECTED) {
             const wifi_event_ap_staconnected_t *ev = (const wifi_event_ap_staconnected_t *)data;
@@ -868,6 +873,11 @@ esp_err_t wifi_mgr_start(wifi_busy_check_cb_t busy_cb,
     BaseType_t ok = xTaskCreate(wifi_mgr_task, "wifi_mgr", 6144, NULL, 5, NULL);
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "create wifi_mgr task failed");
     return ESP_OK;
+}
+
+void wifi_mgr_set_disconnect_cb(wifi_disconnected_cb_t cb)
+{
+    s_disc_cb = cb;
 }
 
 void wifi_mgr_request_rescan(void)

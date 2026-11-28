@@ -1432,6 +1432,21 @@ bool usb_host_mgr_raw_find_ep_mps(uint8_t ep_addr, uint16_t *out_mps, uint8_t *o
     return false;
 }
 
+esp_err_t usb_host_mgr_raw_endpoint_clear(uint8_t ep_addr)
+{
+    if (s_mgr_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(s_mgr_mutex, portMAX_DELAY);
+    if (s_dev_hdl == NULL) {
+        xSemaphoreGive(s_mgr_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = usb_host_endpoint_clear(s_dev_hdl, ep_addr);
+    xSemaphoreGive(s_mgr_mutex);
+    return err;
+}
+
 esp_err_t usb_host_mgr_raw_endpoint_reset(uint8_t ep_addr)
 {
     if (s_mgr_mutex == NULL) {
@@ -1444,6 +1459,24 @@ esp_err_t usb_host_mgr_raw_endpoint_reset(uint8_t ep_addr)
     }
     (void)usb_host_endpoint_halt(s_dev_hdl, ep_addr);
     (void)usb_host_endpoint_flush(s_dev_hdl, ep_addr);
+    esp_err_t err = usb_host_endpoint_clear(s_dev_hdl, ep_addr);
+    xSemaphoreGive(s_mgr_mutex);
+    return err;
+}
+
+esp_err_t usb_host_mgr_raw_endpoint_clear_halt(uint8_t ep_addr)
+{
+    if (s_mgr_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(s_mgr_mutex, portMAX_DELAY);
+    if (s_dev_hdl == NULL) {
+        xSemaphoreGive(s_mgr_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
+    (void)usb_host_endpoint_halt(s_dev_hdl, ep_addr);
+    (void)usb_host_endpoint_flush(s_dev_hdl, ep_addr);
+    (void)usb_host_endpoint_reset_data_toggle(s_dev_hdl, ep_addr);
     esp_err_t err = usb_host_endpoint_clear(s_dev_hdl, ep_addr);
     xSemaphoreGive(s_mgr_mutex);
     return err;

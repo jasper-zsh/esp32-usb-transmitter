@@ -159,6 +159,8 @@ typedef struct {
     uint32_t tx_packets;            /**< USB HID reports received (or USB/IP TX URBs) */
     uint32_t fwd_packets;           /**< Packets forwarded to BLE/Wi-Fi peer */
     uint32_t rx_packets;            /**< USB/IP RX URBs */
+    uint32_t usbip_urb_errors;      /**< USB/IP non-COMPLETED URB error count */
+    uint32_t usbip_ep_recoveries;   /**< USB/IP automatic DWC2 pipe halt recovery count */
     uint16_t hid_rate_hz;           /**< Smoothed live report rate (packets/sec) */
     uint8_t last_hid_iface;         /**< Interface number of most recent HID report */
     uint8_t last_hid_len;           /**< Byte length of most recent HID report */
