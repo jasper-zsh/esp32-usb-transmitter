@@ -8,7 +8,7 @@ extern "C" {
 
 /**
  * Framed binary protocol for Universal USB HID passthrough over Wi-Fi TCP (port 5555).
- * Shared between ESP32-S3 firmware (wifi_hid_bridge.c) and Linux host daemon (host/linux/uhid_bridge.py).
+ * Shared between ESP32-S3 firmware (wifi_hid_bridge.c) and Linux host daemon (host/internal/uhid/).
  *
  * Frame layout (little-endian):
  *   [0..1] magic = {'U', 'H'}

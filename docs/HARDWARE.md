@@ -232,7 +232,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 | 色彩极性（黑底不发白）与 RGB 通道顺序（R/G/B 色块准确） | **已实机验证** | 2026-11-23 实机目视确认：`invert_color=true` + `LCD_RGB_ELEMENT_ORDER_RGB`，深色背景与右上角红/绿/蓝三原色校色点均准确 |
 | `BOOT` 按键（`GPIO0`）运行期响应 | **待实机验证** | 已在固件绑定短按切模式（释放触发）、长按 3s 清 BLE 配对 / 开启或退出 SoftAP 配网，待完整实测 |
 | USB-OTG Host（含 Hub 与 704B HID 描述符） | **已实机验证** | 2026-11-23/24 实机验证：已启用 `CONFIG_USB_HOST_HUBS_SUPPORTED=y`、`CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024`，成功枚举 `wch.cn 27c0:0859 TouchScreen` |
-| Wi-Fi STA / SoftAP 配网 / mDNS 自动发现 / USB-IP 透传 | **已实机验证** | 2026-11-24 workstation 实机全链路验收通过：mDNS 发布 `esp32-usbtx-29f4.local` (`_usbip._tcp` / `_http._tcp`)、`esp32-usbip-attach.service` 自动 `usbip attach` 挂入 `vhci_hcd`、`hid-multitouch` 原生绑定 `27c0:0859` |
+| Wi-Fi STA / SoftAP 配网 / mDNS 自动发现 / USB-IP 透传 | **已实机验证** | 2026-11-24 Linux 宿主机实机全链路验收通过：mDNS 发布 `esp32-usbtx-<xxxx>.local` (`_usbip._tcp` / `_http._tcp`)、宿主守护服务自动 `usbip attach` 挂入 `vhci_hcd`、`hid-multitouch` 原生绑定 `27c0:0859` |
 | `WIFI HID` (`/dev/uhid`) / `BLE HOGP` 透传 | **待实机验证** | 固件零告警编过且主机单测与 TCP 回环测试全绿，待真机切模式联调验收 |
 | TF 卡 4-bit SDMMC / SDSPI 挂载与稳定时钟上限 | **未使用 / 待实机验证** | 本项目所有配置持久化走片上 64 KB NVS，不依赖 TF 卡 |
 | 外部 `H1 (I2C)` / `H2 (GPIO/ADC)` / `H3 (UART0)` 接口 | **待实机验证** | 控制台与配置 CLI 已切至 `H3 (UART0: TX=43, RX=44)`，待实机接线验证 |
